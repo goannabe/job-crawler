@@ -1,0 +1,44 @@
+{
+  "name": "uk-job-crawler",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crawls UK job postings from free, crawl-friendly sources, normalises them to one schema and de-duplicates them.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "db:push": "npm run db:push -w @ujc/core",
+    "db:seed": "npm run seed -w @ujc/worker",
+    "setup": "npm run infra:up && npm run db:push && npm run db:seed",
+    "dev": "concurrently -k -n web,worker -c cyan,magenta \"npm run dev -w @ujc/web\" \"npm run dev -w @ujc/worker\"",
+    "dev:web": "npm run dev -w @ujc/web",
+    "dev:worker": "npm run dev -w @ujc/worker",
+    "crawl": "npm run crawl -w @ujc/worker --",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore",
+    "format:check": "prettier --check . --ignore-path .gitignore --ignore-path .prettierignore",
+    "test": "jest",
+    "build": "npm run build -w @ujc/web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@jest/globals": "^30.5.2",
+    "@swc/core": "^1.16.22",
+    "@swc/jest": "^0.2.39",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.4.6",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.14.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.1",
+    "typescript-eslint": "^8.74.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

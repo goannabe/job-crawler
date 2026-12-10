@@ -17,7 +17,8 @@
     "./cron": "./src/cron.ts",
     "./seed": "./src/seed.ts",
     "./env": "./src/env.ts",
-    "./auth": "./src/auth/index.ts"
+    "./auth": "./src/auth/index.ts",
+    "./stripe": "./src/stripe-client.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",
@@ -35,6 +36,7 @@
     "cron-parser": "4.9.0",
     "dotenv": "^18.0.10",
     "robots-parser": "^3.0.1",
+    "stripe": "23.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

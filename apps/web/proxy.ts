@@ -31,5 +31,6 @@ export const config = {
     "/account/:path*",
     "/api/v1/crawl/:path*",
     "/api/v1/me/:path*",
+    "/api/v1/billing/:path*",
   ],
 };

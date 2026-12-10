@@ -7,10 +7,13 @@ export type {
   CrawlRun,
   CrawlSettings,
   Job,
+  Payment,
   JobCluster,
   RawJob,
   SavedJob,
   Source,
+  StripeEvent,
+  Subscription,
 } from "../generated/prisma/client";
 
 const g = globalThis as unknown as { __ujcPrisma?: PrismaClient };

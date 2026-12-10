@@ -41,15 +41,19 @@ describe("GET /api/v1/openapi.json", () => {
     const doc = (await res.json()) as Doc;
     expect(doc.openapi).toMatch(/^3\.0/);
     expect(Object.keys(doc.paths).sort()).toEqual([
+      "/api/v1/billing/checkout",
+      "/api/v1/billing/portal",
       "/api/v1/crawl/run",
       "/api/v1/crawl/runs",
       "/api/v1/crawl/settings",
       "/api/v1/jobs",
       "/api/v1/jobs/{clusterId}",
       "/api/v1/me",
+      "/api/v1/me/billing",
       "/api/v1/me/saved-jobs",
       "/api/v1/me/saved-jobs/{id}",
       "/api/v1/stats",
+      "/api/v1/webhooks/stripe",
     ]);
   });
 
@@ -87,6 +91,10 @@ describe("GET /api/v1/openapi.json", () => {
     ]);
     expect(doc.paths["/api/v1/crawl/run"]!.post!.security).toEqual([{ sessionCookie: [] }]);
     expect(doc.paths["/api/v1/jobs"]!.get!.security).toBeUndefined();
+    expect(doc.paths["/api/v1/billing/checkout"]!.post!.security).toEqual([{ sessionCookie: [] }]);
+    expect(doc.paths["/api/v1/billing/portal"]!.post!.security).toEqual([{ sessionCookie: [] }]);
+    expect(doc.paths["/api/v1/me/billing"]!.get!.security).toEqual([{ sessionCookie: [] }]);
+    expect(doc.paths["/api/v1/webhooks/stripe"]!.post!.security).toBeUndefined();
     expect(doc.components.securitySchemes.sessionCookie).toMatchObject({
       type: "apiKey",
       in: "cookie",
@@ -99,6 +107,9 @@ describe("GET /api/v1/openapi.json", () => {
     const schemas = doc.components.schemas;
     expect(Object.keys(schemas).sort()).toEqual(
       [
+        "BillingCheckout",
+        "BillingOverview",
+        "BillingUrl",
         "CrawlRunStarted",
         "CrawlSettings",
         "CrawlSettingsPatch",
@@ -113,6 +124,7 @@ describe("GET /api/v1/openapi.json", () => {
         "SavedJobPage",
         "SavedJobPatch",
         "Stats",
+        "StripeWebhookAck",
       ].sort(),
     );
     const props = schemas.CrawlSettings!.properties as Record<string, Record<string, unknown>>;

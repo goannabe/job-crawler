@@ -7,6 +7,8 @@ import {
   USER_ROLES,
 } from "@ujc/core";
 import {
+  billingCheckoutSchema,
+  checkoutSessionIdSchema,
   crawlSettingsPatchSchema,
   crawlSettingsSchema,
   RUN_STATUSES,
@@ -266,4 +268,53 @@ export const savedJobSchema = z.object({
 
 export const savedJobPageSchema = pageOf(savedJobSchema);
 
-export { savedJobCreateSchema, savedJobPatchSchema };
+export { billingCheckoutSchema, savedJobCreateSchema, savedJobPatchSchema };
+
+export const billingQuerySchema = z.object({
+  checkout_session: checkoutSessionIdSchema.optional().meta({
+    description:
+      "A test-mode Checkout Session id (cs_test_...). The response then says whether it is a paid session of yours",
+  }),
+});
+
+export const billingUrlSchema = z.object({
+  url: z.string().meta({ description: "Stripe-hosted page to redirect the browser to" }),
+});
+
+export const billingOverviewSchema = z.object({
+  configured: z.boolean().meta({ description: "False when no test-mode Stripe key is set" }),
+  supporter: z.boolean(),
+  checkoutConfirmed: z.boolean().meta({
+    description: "True when checkout_session is one of your paid sessions; false otherwise",
+  }),
+  canManage: z.boolean().meta({ description: "True once the account has a Stripe customer" }),
+  subscription: z
+    .object({
+      status: z.string().meta({ description: "Stripe subscription status, for example active" }),
+      supporter: z.boolean(),
+      currentPeriodEnd: z.date().nullable(),
+      cancelAtPeriodEnd: z.boolean(),
+      canceledAt: z.date().nullable(),
+      cancelAt: z
+        .date()
+        .nullable()
+        .meta({ description: "Scheduled cancellation date, when one is set" }),
+      priceLookupKey: z.string().nullable(),
+    })
+    .nullable(),
+  payments: z.array(
+    z.object({
+      id: z.number().int(),
+      kind: z.enum(["subscription", "one_off"]),
+      amount: z.number().int().meta({ description: "Minor units (pence)" }),
+      currency: z.string(),
+      status: z.string().meta({ description: "paid, failed or pending" }),
+      createdAt: z.date(),
+    }),
+  ),
+});
+
+export const stripeWebhookAckSchema = z.object({
+  received: z.literal(true),
+  duplicate: z.boolean().meta({ description: "True when this event id was already processed" }),
+});

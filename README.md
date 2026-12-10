@@ -49,7 +49,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 | Database | PostgreSQL 17 (pgvector image) + Prisma 7 with versioned migrations |
 | Search | Postgres (Elasticsearch is a future plan) |
 | Auth | Better Auth, Google OAuth, user/admin roles (planned) |
-| Payments | Stripe Checkout, Customer Portal, webhooks, test mode (planned) |
+| Payments | Stripe Checkout, Customer Portal, webhooks, test mode only |
 | Testing | Jest: unit tests plus integration tests against a real Postgres |
 | CI/CD | GitHub Actions; container images to GHCR (planned) |
 | Infrastructure | Docker Compose; k3s, Helm, Traefik + cert-manager, ArgoCD, Prometheus + Grafana (planned) |
@@ -213,7 +213,7 @@ The schema lives in `packages/core/prisma/schema.prisma` (Prisma 7.10, `prisma-c
 Google sign-in through [Better Auth](https://www.better-auth.com) (v1.7, Prisma adapter). Users, sessions and linked accounts are in Postgres (`users`, `sessions`, `accounts`, `verifications`). Better Auth's routes live under `/api/auth/*` (one catch-all handler, `apps/web/app/api/auth/[...all]/route.ts`). The app runs without Google credentials: public pages work and `/sign-in` says "Google sign-in isn't configured".
 
 - **Roles:** `user` (default) and `admin`. An account whose **verified** Google email is in `ADMIN_EMAILS` (comma-separated, case-insensitive, spaces ignored) is an admin. The role is recomputed from the environment on every request, and the stored role is re-synced at each sign-in, so removing an email revokes admin on the next request (restart the web server after editing `.env`).
-- **Admin is enforced in two places.** `apps/web/proxy.ts` (Next.js 16's renamed middleware) runs first on `/sources`, `/runs`, `/account/*`, `/api/v1/crawl/*` and `/api/v1/me/*`: signed-out visitors are redirected to `/sign-in?returnTo=...` (APIs answer `401` JSON), non-admins get a `403` page (APIs `403` JSON). Then every admin route handler calls `requireAdmin()` again and the admin pages call `requireAdminPage()`, because relying on the proxy alone is a known bypass risk.
+- **Admin is enforced in two places.** `apps/web/proxy.ts` (Next.js 16's renamed middleware) runs first on `/sources`, `/runs`, `/account/*`, `/api/v1/crawl/*`, `/api/v1/me/*` and `/api/v1/billing/*`: signed-out visitors are redirected to `/sign-in?returnTo=...` (APIs answer `401` JSON), non-admins get a `403` page (APIs `403` JSON). Then every admin route handler calls `requireAdmin()` again and the admin pages call `requireAdminPage()`, because relying on the proxy alone is a known bypass risk.
 - **Signed-in features:** a Save button on job cards and in the job drawer, and **Account > Saved jobs** (`/account/saved`) with a status (saved, applied, interview, offer, rejected) and notes for every saved job. A saved job keeps a title/company/location snapshot, so it still shows if the posting later disappears.
 - **Zero cost:** Google OAuth sign-in is free for apps in "Testing" mode with up to 100 test users, and nothing else here needs a paid service.
 
@@ -238,6 +238,51 @@ Google sign-in through [Better Auth](https://www.better-auth.com) (v1.7, Prisma 
 
 When you deploy under a real domain (M9), add that domain's origin and `https://<domain>/api/auth/callback/google` in the same client and change `BETTER_AUTH_URL`.
 
+## Payments (Stripe test mode)
+
+A demo of Stripe in **test mode only**: a "Supporter" subscription (£3/month) and a one-off "Buy me a coffee" (£3). Nothing is locked behind payment. The billing page is **Account > Billing** (`/account/billing`) and shows the test card, your status, a portal button and your payment history; supporters get a badge in the header menu. Without Stripe keys the app runs normally and the billing page says "Payments not configured" (billing endpoints answer `503 billing_not_configured`).
+
+**Safety:** a `STRIPE_SECRET_KEY` that does not start with `sk_test_` is rejected (logged as a warning, payments stay disabled), and `npm run stripe:setup` refuses to run with one.
+
+### Setup
+
+1. Create a free account at <https://dashboard.stripe.com/register>. Test mode is on by default. Copy the **secret key** (`sk_test_...`) from <https://dashboard.stripe.com/test/apikeys> into `.env` as `STRIPE_SECRET_KEY`. There is no publishable key because hosted Checkout is a plain redirect and nothing in the browser talks to Stripe.
+2. Create the products, prices and a Customer Portal configuration (safe to re-run; prices are found by `lookup_key` `supporter_monthly` and `coffee_one_off`, so no price IDs go in `.env`):
+
+   ```bash
+   npm run stripe:setup
+   ```
+
+3. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli), run `stripe login`, then forward webhooks to the app:
+
+   ```bash
+   stripe listen --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed --forward-to localhost:3000/api/v1/webhooks/stripe
+   ```
+
+4. Copy the `whsec_...` it prints into `.env` as `STRIPE_WEBHOOK_SECRET` and restart `npm run dev`. Keep `stripe listen` running while you try payments.
+5. Open <http://localhost:3000/account/billing>, subscribe or buy a coffee with card `4242 4242 4242 4242`, any future expiry and any CVC. Use **Manage subscription** to cancel in the portal.
+
+Checkout success and cancel URLs and the portal return URL are built from `BETTER_AUTH_URL`, never from request headers. After returning from Stripe, the billing page polls `GET /api/v1/me/billing` every 5 seconds (at most 12 times) until the webhook has landed, then refreshes itself and drops the query parameters, so no manual reload is needed.
+
+### Events handled
+
+| Event | Effect |
+|---|---|
+| `checkout.session.completed` | One-off: a `payments` row. Subscription: links the Stripe customer to the user |
+| `customer.subscription.created` / `updated` / `deleted` | Fetches the subscription from Stripe (before the transaction) and upserts the `subscriptions` row (status, price lookup key, period end, cancel at period end, scheduled `cancel_at`, canceled at) |
+| `invoice.paid` | A `payments` row for the subscription invoice (this is how renewals reach the history) |
+| `invoice.payment_failed` | A `failed` payment row. The subscription's `past_due` status comes from Stripe's own `customer.subscription.updated` |
+| anything else | Recorded in `stripe_events` and acknowledged with `200` |
+
+### Idempotency and ordering
+
+- The webhook reads the raw body (`request.text()`) and verifies it with `stripe.webhooks.constructEvent` against `STRIPE_WEBHOOK_SECRET`. Missing or bad signature: `400`. Bodies over 1 MB get `413`.
+- The event id is inserted into `stripe_events` **in the same database transaction** as the changes (`INSERT ... ON CONFLICT DO NOTHING`). A replayed event finds the id already there and changes nothing (`200`, `duplicate: true`). If a handler fails, the transaction rolls back, including the event id, and the route returns `500` so Stripe retries.
+- Subscription events trigger a `subscriptions.retrieve` before the transaction, and the current Stripe state is stored instead of the event payload, so events in the same second can arrive in any order. A failed retrieve returns `500` (Stripe retries; the event id is not recorded); a `404` is logged and acknowledged.
+- Subscription rows are written with one `INSERT ... ON CONFLICT DO UPDATE ... WHERE last_event_at <= excluded.last_event_at`, so an older event that arrives late cannot overwrite newer state.
+- Events for a customer the app does not know are logged and acknowledged, never crashed on.
+- Users are matched through `users.stripe_customer_id`, falling back to the `userId` metadata that Checkout puts on the session and subscription.
+
 ## REST API
 
 All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:3000/api/docs** (Scalar, loaded from a CDN), generated from the same zod schemas that validate requests: `GET /api/v1/openapi.json`.
@@ -247,11 +292,15 @@ All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:300
 | GET | `/api/v1/jobs` | none | Search, one row per de-duplicated job. Query: `q`, `location`, `remote` (onsite/hybrid/remote), `employmentType`, `source` (reed/greenhouse/lever/jsonld), `salaryMin` (annual GBP), `postedWithinDays`, `sort` (newest/salary), `page`, `pageSize` |
 | GET | `/api/v1/jobs/{clusterId}` | none | One job with every source it was found on. `404` if unknown |
 | GET | `/api/v1/stats` | none | Counts of jobs, clusters, merged duplicates, sources |
-| GET | `/api/v1/me` | signed in | `{ id, name, email, image, role }`. `401` when signed out. Supporter status arrives with payments (M4) and is not part of the response yet |
+| GET | `/api/v1/me` | signed in | `{ id, name, email, image, role }`. `401` when signed out. Supporter status is on `/api/v1/me/billing` |
 | GET | `/api/v1/me/saved-jobs` | signed in | Your saved jobs, newest first. Query: `status` (saved/applied/interview/offer/rejected), `page`, `pageSize` |
 | POST | `/api/v1/me/saved-jobs` | signed in | Body `{ clusterId, status?, notes? }`. `201` when created, `200` with the existing row if already saved, `404` for an unknown job. Stores a title/company/location snapshot |
 | PATCH | `/api/v1/me/saved-jobs/{id}` | signed in | Body `{ status?, notes? }` (notes up to 2000 characters). `404` for an id that is not yours |
 | DELETE | `/api/v1/me/saved-jobs/{id}` | signed in | `204`. `404` for an id that is not yours |
+| GET | `/api/v1/me/billing` | signed in | `{ configured, supporter, canManage, subscription, payments }`: subscription status (`status`, `supporter`, `currentPeriodEnd`, `cancelAtPeriodEnd`) and payment history, newest first. Reads the database only |
+| POST | `/api/v1/billing/checkout` | signed in | Body `{ mode: "subscription" \| "one_off" }` returns `{ url }` for Stripe Checkout. `409 already_subscribed`, `503 billing_not_configured` |
+| POST | `/api/v1/billing/portal` | signed in | Returns `{ url }` for the Stripe Customer Portal. `409 no_customer` if the account has never paid |
+| POST | `/api/v1/webhooks/stripe` | Stripe signature | Called by Stripe. No session, no cross-site check; the `Stripe-Signature` header is verified against the raw body. See [Payments](#payments-stripe-test-mode) |
 | GET | `/api/v1/crawl/settings` | admin | Search filter, per-run limit, schedule, provider switches |
 | PATCH | `/api/v1/crawl/settings` | admin | Partial update. Saving the schedule upserts or removes the BullMQ job scheduler. The response carries `scheduleSync: "ok" \| "pending"`; `pending` means the row saved but Redis could not be reached |
 | POST | `/api/v1/crawl/run` | admin | Crawl now across every enabled provider. `202` with run ids and `skipped` (providers at their daily limit), `409` if a crawl is already queued or running or if every enabled provider is at its daily limit (`daily_limit_reached`) |
@@ -263,7 +312,7 @@ Conventions:
 - `GET /api/v1/jobs` returns `listingCount` and `sources: [{ type, name, count }]` for each job instead of every listing (a job merged from 54 postings would otherwise bloat the page). `GET /api/v1/jobs/{clusterId}` returns every listing. This replaced an earlier `listings` array before the first release.
 - Lists return `{ "data": [...], "page": 1, "pageSize": 20, "total": 734 }`. `pageSize` is capped at 100 (the web UI offers 20, 50 and 100).
 - Errors always look like `{ "error": { "code": "invalid_input", "message": "...", "details": [...] } }`. `400` invalid input, `401` not signed in, `403` signed in but not an admin (or a cross-site request, see below), `404`, `409`, `429`, `500` (generic message, details only in the server log).
-- Rate limits (Redis, per IP, fixed one-minute window): 60 requests for reads, 10 for admin writes (`PATCH` settings, `POST` run), 60 for saved-job writes. Every response has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). Over the limit you get `429` with `Retry-After`. If Redis is down the limiter fails open and logs it.
+- Rate limits (Redis, per IP, fixed one-minute window): 60 requests for reads, 10 for admin writes (`PATCH` settings, `POST` run), 60 for signed-in writes (saved jobs, billing), 300 for the Stripe webhook. Every response has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). Over the limit you get `429` with `Retry-After`. If Redis is down the limiter fails open and logs it.
 - Signed-in and admin endpoints authenticate with the Better Auth session cookie (HttpOnly, SameSite=Lax), so they are called from the browser, not with a token. Admin endpoints also need the `admin` role. See [Authentication](#authentication). `ADMIN_API_TOKEN` no longer exists.
 - CSRF: state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) to `/api/v1` are refused with `403 cross_site_request` when `Sec-Fetch-Site` is not `same-origin`/`none` or when `Origin` is not this app's origin (or `BETTER_AUTH_URL`'s). Better Auth's own origin checks only cover `/api/auth/*`, so this check is ours.
 
@@ -318,7 +367,7 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | **M2** REST API | service layer, `/api/v1/*` endpoints, zod validation, Redis rate limiting, pagination, OpenAPI docs | 🚧 in review |
 | **M2b** Elasticsearch | future plan: search index beside Postgres, typo tolerance, facet counts | 💤 |
 | **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | 🚧 in review |
-| **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | ⬜ |
+| **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | 🚧 in review |
 | **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, LinkedIn via Apify with a monthly credit guard | ⬜ |
 | **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | ⬜ |
 | **M7** CI hardening | coverage on PRs, CodeQL, branch protection | ⬜ |

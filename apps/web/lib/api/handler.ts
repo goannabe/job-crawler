@@ -1,4 +1,10 @@
-import { BadRequestError, ConflictError, NotFoundError } from "@ujc/core/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  ServiceUnavailableError,
+  UpstreamError,
+} from "@ujc/core/errors";
 import type { SessionUser } from "@ujc/core/auth";
 import { requireAdmin, requireUser } from "./admin";
 import { checkSameOrigin } from "./csrf";
@@ -9,6 +15,7 @@ export interface RouteOptions {
   limit: RateLimitKind;
   admin?: boolean;
   user?: boolean;
+  csrf?: boolean;
 }
 
 export function toErrorResponse(err: unknown): Response {
@@ -17,6 +24,8 @@ export function toErrorResponse(err: unknown): Response {
   if (err instanceof NotFoundError) return errorResponse(404, err.code, err.message);
   if (err instanceof ConflictError) return errorResponse(409, err.code, err.message, err.details);
   if (err instanceof BadRequestError) return errorResponse(400, err.code, err.message);
+  if (err instanceof ServiceUnavailableError) return errorResponse(503, err.code, err.message);
+  if (err instanceof UpstreamError) return errorResponse(502, err.code, err.message);
   console.error("unhandled API error:", err);
   return errorResponse(500, "internal_error", "Internal server error");
 }
@@ -35,7 +44,7 @@ export function apiRoute<Ctx = unknown>(
       });
     } else {
       try {
-        checkSameOrigin(req);
+        if (options.csrf !== false) checkSameOrigin(req);
         const user = options.admin
           ? await requireAdmin(req)
           : options.user

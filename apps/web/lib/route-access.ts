@@ -9,7 +9,7 @@ export type Access =
 const ADMIN_PAGES = ["/sources", "/runs"];
 const USER_PAGES = ["/account"];
 const ADMIN_API = ["/api/v1/crawl"];
-const USER_API = ["/api/v1/me"];
+const USER_API = ["/api/v1/me", "/api/v1/billing"];
 
 const under = (pathname: string, prefixes: string[]) =>
   prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));

@@ -10,7 +10,7 @@ export function db() {
 
 export async function resetDb(): Promise<void> {
   await db().$executeRaw`
-    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources, crawl_settings, saved_jobs, sessions, accounts, verifications, users RESTART IDENTITY CASCADE`;
+    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources, crawl_settings, saved_jobs, subscriptions, payments, stripe_events, sessions, accounts, verifications, users RESTART IDENTITY CASCADE`;
 }
 
 export async function disconnect(): Promise<void> {

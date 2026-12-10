@@ -13,6 +13,8 @@ const modules = [
   "packages/core/src/adapters/index.ts",
   "packages/core/src/services/index.ts",
   "packages/core/src/auth/index.ts",
+  "packages/core/src/stripe-client.ts",
+  "packages/core/src/services/billing-setup.ts",
   "apps/worker/src/startup.ts",
 ];
 

@@ -208,6 +208,36 @@ The schema lives in `packages/core/prisma/schema.prisma` (Prisma 7.10, `prisma-c
 
 `npm run test:integration` creates the `ujc_test` database on the same Postgres if it is missing, runs `prisma migrate deploy` on it, and truncates the tables before each test. It refuses to run against any database whose name doesn't end in `_test`. Set `TEST_DATABASE_URL` to use another server. `npm test` stays unit-only.
 
+## Authentication
+
+Google sign-in through [Better Auth](https://www.better-auth.com) (v1.7, Prisma adapter). Users, sessions and linked accounts are in Postgres (`users`, `sessions`, `accounts`, `verifications`). Better Auth's routes live under `/api/auth/*` (one catch-all handler, `apps/web/app/api/auth/[...all]/route.ts`). The app runs without Google credentials: public pages work and `/sign-in` says "Google sign-in isn't configured".
+
+- **Roles:** `user` (default) and `admin`. An account whose **verified** Google email is in `ADMIN_EMAILS` (comma-separated, case-insensitive, spaces ignored) is an admin. The role is recomputed from the environment on every request, and the stored role is re-synced at each sign-in, so removing an email revokes admin on the next request (restart the web server after editing `.env`).
+- **Admin is enforced in two places.** `apps/web/proxy.ts` (Next.js 16's renamed middleware) runs first on `/sources`, `/runs`, `/account/*`, `/api/v1/crawl/*` and `/api/v1/me/*`: signed-out visitors are redirected to `/sign-in?returnTo=...` (APIs answer `401` JSON), non-admins get a `403` page (APIs `403` JSON). Then every admin route handler calls `requireAdmin()` again and the admin pages call `requireAdminPage()`, because relying on the proxy alone is a known bypass risk.
+- **Signed-in features:** a Save button on job cards and in the job drawer, and **Account > Saved jobs** (`/account/saved`) with a status (saved, applied, interview, offer, rejected) and notes for every saved job. A saved job keeps a title/company/location snapshot, so it still shows if the posting later disappears.
+- **Zero cost:** Google OAuth sign-in is free for apps in "Testing" mode with up to 100 test users, and nothing else here needs a paid service.
+
+### Google setup checklist (about 10 minutes)
+
+1. Open <https://console.cloud.google.com/>, create a project (any name).
+2. **APIs & Services > OAuth consent screen**: user type **External**, fill in the app name and your email, leave **Publishing status = Testing**, and under **Test users** add every Google account that will sign in (including your own admin account).
+3. **APIs & Services > Credentials > Create credentials > OAuth client ID**, application type **Web application**.
+4. **Authorized JavaScript origins:** `http://localhost:3000`
+5. **Authorized redirect URIs:** `http://localhost:3000/api/auth/callback/google`
+6. Copy the client ID and secret into `.env`:
+
+   ```bash
+   GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=...
+   BETTER_AUTH_URL=http://localhost:3000
+   BETTER_AUTH_SECRET=$(openssl rand -base64 32)   # paste the generated value
+   ADMIN_EMAILS=you@gmail.com                      # the account that should be admin
+   ```
+
+7. Restart `npm run dev`, open <http://localhost:3000/sign-in> and sign in. Your account should now see **Crawl settings** in the menu.
+
+When you deploy under a real domain (M9), add that domain's origin and `https://<domain>/api/auth/callback/google` in the same client and change `BETTER_AUTH_URL`.
+
 ## REST API
 
 All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:3000/api/docs** (Scalar, loaded from a CDN), generated from the same zod schemas that validate requests: `GET /api/v1/openapi.json`.
@@ -217,6 +247,11 @@ All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:300
 | GET | `/api/v1/jobs` | none | Search, one row per de-duplicated job. Query: `q`, `location`, `remote` (onsite/hybrid/remote), `employmentType`, `source` (reed/greenhouse/lever/jsonld), `salaryMin` (annual GBP), `postedWithinDays`, `sort` (newest/salary), `page`, `pageSize` |
 | GET | `/api/v1/jobs/{clusterId}` | none | One job with every source it was found on. `404` if unknown |
 | GET | `/api/v1/stats` | none | Counts of jobs, clusters, merged duplicates, sources |
+| GET | `/api/v1/me` | signed in | `{ id, name, email, image, role }`. `401` when signed out. Supporter status arrives with payments (M4) and is not part of the response yet |
+| GET | `/api/v1/me/saved-jobs` | signed in | Your saved jobs, newest first. Query: `status` (saved/applied/interview/offer/rejected), `page`, `pageSize` |
+| POST | `/api/v1/me/saved-jobs` | signed in | Body `{ clusterId, status?, notes? }`. `201` when created, `200` with the existing row if already saved, `404` for an unknown job. Stores a title/company/location snapshot |
+| PATCH | `/api/v1/me/saved-jobs/{id}` | signed in | Body `{ status?, notes? }` (notes up to 2000 characters). `404` for an id that is not yours |
+| DELETE | `/api/v1/me/saved-jobs/{id}` | signed in | `204`. `404` for an id that is not yours |
 | GET | `/api/v1/crawl/settings` | admin | Search filter, per-run limit, schedule, provider switches |
 | PATCH | `/api/v1/crawl/settings` | admin | Partial update. Saving the schedule upserts or removes the BullMQ job scheduler. The response carries `scheduleSync: "ok" \| "pending"`; `pending` means the row saved but Redis could not be reached |
 | POST | `/api/v1/crawl/run` | admin | Crawl now across every enabled provider. `202` with run ids and `skipped` (providers at their daily limit), `409` if a crawl is already queued or running or if every enabled provider is at its daily limit (`daily_limit_reached`) |
@@ -227,22 +262,20 @@ Conventions:
 
 - `GET /api/v1/jobs` returns `listingCount` and `sources: [{ type, name, count }]` for each job instead of every listing (a job merged from 54 postings would otherwise bloat the page). `GET /api/v1/jobs/{clusterId}` returns every listing. This replaced an earlier `listings` array before the first release.
 - Lists return `{ "data": [...], "page": 1, "pageSize": 20, "total": 734 }`. `pageSize` is capped at 100 (the web UI offers 20, 50 and 100).
-- Errors always look like `{ "error": { "code": "invalid_input", "message": "...", "details": [...] } }`. `400` invalid input, `401` missing or wrong admin token, `403` admin API not configured, `404`, `409`, `429`, `500` (generic message, details only in the server log).
-- Rate limits (Redis, per IP, fixed one-minute window): 60 requests for reads, 10 for admin writes (`PATCH` settings, `POST` run). Every response has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). Over the limit you get `429` with `Retry-After`. If Redis is down the limiter fails open and logs it.
-- Admin endpoints need `Authorization: Bearer $ADMIN_API_TOKEN`. If `ADMIN_API_TOKEN` is not set in the server's environment they refuse every request with `403`, so they are never open by accident. This token is temporary: M3 replaces it with the `admin` role.
+- Errors always look like `{ "error": { "code": "invalid_input", "message": "...", "details": [...] } }`. `400` invalid input, `401` not signed in, `403` signed in but not an admin (or a cross-site request, see below), `404`, `409`, `429`, `500` (generic message, details only in the server log).
+- Rate limits (Redis, per IP, fixed one-minute window): 60 requests for reads, 10 for admin writes (`PATCH` settings, `POST` run), 60 for saved-job writes. Every response has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). Over the limit you get `429` with `Retry-After`. If Redis is down the limiter fails open and logs it.
+- Signed-in and admin endpoints authenticate with the Better Auth session cookie (HttpOnly, SameSite=Lax), so they are called from the browser, not with a token. Admin endpoints also need the `admin` role. See [Authentication](#authentication). `ADMIN_API_TOKEN` no longer exists.
+- CSRF: state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) to `/api/v1` are refused with `403 cross_site_request` when `Sec-Fetch-Site` is not `same-origin`/`none` or when `Origin` is not this app's origin (or `BETTER_AUTH_URL`'s). Better Auth's own origin checks only cover `/api/auth/*`, so this check is ours.
 
 ```bash
 curl 'http://localhost:3000/api/v1/jobs?q=engineer&remote=hybrid&pageSize=5'
 
-export TOKEN=...   # same value as ADMIN_API_TOKEN in .env
-curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/crawl/settings
-curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d '{"search":{"location":"London","distanceMiles":20},"schedule":{"enabled":true,"cron":"0 6 * * 1,4"}}' \
-  http://localhost:3000/api/v1/crawl/settings
-curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/crawl/run
+curl http://localhost:3000/api/v1/me     # 401 until you sign in
 ```
 
-Crawl settings live in one row of `crawl_settings`. The search filter (keywords, location, distance, posted within N days) applies to Reed; Greenhouse, Lever and JSON-LD crawl their fixed company boards and are only switched on or off with the provider flags. Every provider also has a **max jobs per day** (`limits.dailyMaxPerProvider`, default Reed 200, Greenhouse 500, Lever 500, JSON-LD 200, at most 1000). The limit is shared by all of a provider's boards and counts what its runs fetched since 00:00 Europe/London. A run's `fetched` is the number of unique accepted postings it stored: postings that pass the adapter's `toDraft` and the UK-only policy, deduplicated by source job id across the whole run (rejected ones neither count nor get stored). Before storing each batch, the run claims allowance in a short transaction under a per-provider Postgres advisory lock (limit minus `fetched` of all that provider's runs today), so parallel boards share the allowance batch by batch and never exceed it, and a second crawl the same day only gets the remainder. A run that starts with nothing left finishes at once without calling the source. `GET /api/v1/crawl/settings` returns read-only `usage` per provider (`usedToday`, `limit`, `remaining`, `resetsAt`). `POST /api/v1/crawl/run` leaves exhausted providers out and lists them in `skipped`; when every enabled provider is exhausted it returns `409 daily_limit_reached`. Runs cut short by the limit have `limitReached: true` in `GET /api/v1/crawl/runs`. The schedule is a 5-field cron in Europe/London, one fixed minute (so at most hourly), default `0 6 * * 1,4`, off by default. The **Crawl settings** page is a client of these endpoints: it asks for the admin token once and keeps it in `sessionStorage` for the tab.
+The signed-in and admin endpoints use your browser session, so try them from the browser (the Crawl settings and Saved jobs pages call them) or copy the session cookie from your browser's dev tools into curl with `-H 'cookie: ...'`.
+
+Crawl settings live in one row of `crawl_settings`. The search filter (keywords, location, distance, posted within N days) applies to Reed; Greenhouse, Lever and JSON-LD crawl their fixed company boards and are only switched on or off with the provider flags. Every provider also has a **max jobs per day** (`limits.dailyMaxPerProvider`, default Reed 200, Greenhouse 500, Lever 500, JSON-LD 200, at most 1000). The limit is shared by all of a provider's boards and counts what its runs fetched since 00:00 Europe/London. A run's `fetched` is the number of unique accepted postings it stored: postings that pass the adapter's `toDraft` and the UK-only policy, deduplicated by source job id across the whole run (rejected ones neither count nor get stored). Before storing each batch, the run claims allowance in a short transaction under a per-provider Postgres advisory lock (limit minus `fetched` of all that provider's runs today), so parallel boards share the allowance batch by batch and never exceed it, and a second crawl the same day only gets the remainder. A run that starts with nothing left finishes at once without calling the source. `GET /api/v1/crawl/settings` returns read-only `usage` per provider (`usedToday`, `limit`, `remaining`, `resetsAt`). `POST /api/v1/crawl/run` leaves exhausted providers out and lists them in `skipped`; when every enabled provider is exhausted it returns `409 daily_limit_reached`. Runs cut short by the limit have `limitReached: true` in `GET /api/v1/crawl/runs`. The schedule is a 5-field cron in Europe/London, one fixed minute (so at most hourly), default `0 6 * * 1,4`, off by default. The **Crawl settings** page is a client of these endpoints and uses your admin session.
 
 ### UK-only
 
@@ -284,7 +317,7 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | **M1** Prisma | Drizzle → Prisma 7, versioned migrations, integration tests against real Postgres in CI | ✅ done |
 | **M2** REST API | service layer, `/api/v1/*` endpoints, zod validation, Redis rate limiting, pagination, OpenAPI docs | 🚧 in review |
 | **M2b** Elasticsearch | future plan: search index beside Postgres, typo tolerance, facet counts | 💤 |
-| **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | ⬜ |
+| **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | 🚧 in review |
 | **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | ⬜ |
 | **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, LinkedIn via Apify with a monthly credit guard | ⬜ |
 | **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | ⬜ |

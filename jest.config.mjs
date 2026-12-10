@@ -10,9 +10,22 @@ const swcTransform = ({ jsx = false } = {}) => [
   },
 ];
 
+export const ESM_PACKAGES = [
+  "better-auth",
+  "@better-auth",
+  "better-call",
+  "@noble",
+  "nanostores",
+  "jose",
+  "defu",
+  "rou3",
+  "kysely",
+];
+
 const base = {
   testEnvironment: "node",
   testMatch: ["<rootDir>/**/*.test.{ts,tsx}"],
+  transformIgnorePatterns: [`/node_modules/(?!(?:${ESM_PACKAGES.join("|")})/)`],
   testPathIgnorePatterns: ["/node_modules/", "/.next/", "\\.integration\\.test\\.ts$"],
   modulePathIgnorePatterns: ["<rootDir>/.next/"],
   moduleFileExtensions: ["ts", "tsx", "js", "mjs", "cjs", "json"],
@@ -25,19 +38,19 @@ const config = {
       ...base,
       displayName: "core",
       rootDir: "<rootDir>/packages/core",
-      transform: { "^.+\\.ts$": swcTransform() },
+      transform: { "^.+\\.ts$": swcTransform(), "^.+\\.m?js$": swcTransform() },
     },
     {
       ...base,
       displayName: "worker",
       rootDir: "<rootDir>/apps/worker",
-      transform: { "^.+\\.ts$": swcTransform() },
+      transform: { "^.+\\.ts$": swcTransform(), "^.+\\.m?js$": swcTransform() },
     },
     {
       ...base,
       displayName: "web",
       rootDir: "<rootDir>/apps/web",
-      transform: { "^.+\\.tsx?$": swcTransform({ jsx: true }) },
+      transform: { "^.+\\.tsx?$": swcTransform({ jsx: true }), "^.+\\.m?js$": swcTransform() },
       moduleNameMapper: { ...base.moduleNameMapper, "^@/(.*)$": "<rootDir>/$1" },
     },
   ],

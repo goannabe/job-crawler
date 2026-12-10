@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import type { EmploymentType, RemoteType, SalaryPeriod, SourceType } from "@ujc/core/types";
 import { ListingGroups } from "@/components/listing-groups";
+import { SaveButton } from "@/components/save-button";
 import { Badge } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, timeAgo } from "@/lib/format";
 
@@ -153,6 +154,9 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
             {heading}
           </h2>
           <div className="flex shrink-0 items-center gap-2">
+            {state.status === "ready" && main && (
+              <SaveButton clusterId={jobId} title={main.title} />
+            )}
             <Link
               href={`/jobs/${jobId}`}
               className="text-xs font-medium text-gray-500 underline hover:text-gray-900"

@@ -9,6 +9,7 @@ export type {
   Job,
   JobCluster,
   RawJob,
+  SavedJob,
   Source,
 } from "../generated/prisma/client";
 

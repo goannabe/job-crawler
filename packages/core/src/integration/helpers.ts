@@ -10,7 +10,7 @@ export function db() {
 
 export async function resetDb(): Promise<void> {
   await db().$executeRaw`
-    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources, crawl_settings RESTART IDENTITY CASCADE`;
+    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources, crawl_settings, saved_jobs, sessions, accounts, verifications, users RESTART IDENTITY CASCADE`;
 }
 
 export async function disconnect(): Promise<void> {
@@ -133,4 +133,63 @@ export async function seedFixtureJobs() {
   ];
   const result = await processRawBatch(null, ids, silent);
   return { acmeGh, acmeLever, beta, ids, result };
+}
+
+export async function createUser(
+  email: string,
+  over: { emailVerified?: boolean; name?: string } = {},
+) {
+  return db().user.create({
+    data: {
+      id: `u-${Math.random().toString(36).slice(2, 12)}`,
+      name: over.name ?? email.split("@")[0]!,
+      email,
+      emailVerified: over.emailVerified ?? true,
+    },
+  });
+}
+
+export async function sessionHeadersFor(userId: string): Promise<Headers> {
+  const { makeSignature } = await import("better-auth/crypto");
+  const { authSecret } = await import("../auth");
+  const token = `tok-${Math.random().toString(36).slice(2, 18)}${Math.random().toString(36).slice(2, 18)}`;
+  await db().session.create({
+    data: {
+      id: `s-${Math.random().toString(36).slice(2, 12)}`,
+      token,
+      userId,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+  });
+  const signature = await makeSignature(token, authSecret());
+  return new Headers({
+    cookie: `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
+  });
+}
+
+export async function createCluster(title: string, company: string, location = "London") {
+  const source = await db().source.upsert({
+    where: { key: "gh-test" },
+    update: {},
+    create: { key: "gh-test", name: "gh-test", type: "greenhouse", config: {} },
+  });
+  const cluster = await db().jobCluster.create({
+    data: { dedupeKey: `${company}|${title}|${Math.random()}` },
+  });
+  await db().job.create({
+    data: {
+      sourceId: source.id,
+      sourceJobId: `j-${cluster.id}`,
+      clusterId: cluster.id,
+      url: `https://example.com/${cluster.id}`,
+      title,
+      titleNormalized: title.toLowerCase(),
+      company,
+      companyNormalized: company.toLowerCase(),
+      locationRaw: location,
+      dedupeKey: cluster.dedupeKey,
+      contentHash: "h",
+    },
+  });
+  return cluster;
 }

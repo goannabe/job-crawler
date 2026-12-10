@@ -1,5 +1,5 @@
 generator client {
-  provider = "prisma-client"
+  provider     = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
 }
@@ -116,7 +116,8 @@ model JobCluster {
   dedupeKey String   @unique(map: "job_clusters_dedupe_key_unique") @map("dedupe_key")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  jobs Job[]
+  jobs      Job[]
+  savedJobs SavedJob[]
 
   @@map("job_clusters")
 }
@@ -185,4 +186,107 @@ model CrawlSettings {
   updatedAt              DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("crawl_settings")
+}
+
+enum UserRole {
+  user
+  admin
+
+  @@map("user_role")
+}
+
+enum SavedJobStatus {
+  saved
+  applied
+  interview
+  offer
+  rejected
+
+  @@map("saved_job_status")
+}
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique(map: "users_email_unique")
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?
+  role          UserRole @default(user)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  sessions  Session[]
+  accounts  Account[]
+  savedJobs SavedJob[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  token     String   @unique(map: "sessions_token_unique")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "sessions_user_id_idx")
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(6)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "accounts_user_id_idx")
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([identifier], map: "verifications_identifier_idx")
+  @@map("verifications")
+}
+
+model SavedJob {
+  id               Int            @id @default(autoincrement())
+  userId           String         @map("user_id")
+  clusterId        Int?           @map("cluster_id")
+  titleSnapshot    String         @map("title_snapshot")
+  companySnapshot  String         @map("company_snapshot")
+  locationSnapshot String?        @map("location_snapshot")
+  status           SavedJobStatus @default(saved)
+  notes            String?
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cluster JobCluster? @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, clusterId], map: "saved_jobs_user_cluster_unique")
+  @@index([userId, createdAt], map: "saved_jobs_user_created_idx")
+  @@map("saved_jobs")
 }

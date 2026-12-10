@@ -1,21 +1,22 @@
 import { describe, expect, it } from "@jest/globals";
 import { parseEnv } from "./env";
 
-describe("ADMIN_API_TOKEN", () => {
-  it("is undefined when unset or blank", () => {
-    expect(parseEnv({}).ADMIN_API_TOKEN).toBeUndefined();
-    expect(parseEnv({ ADMIN_API_TOKEN: "  " }).ADMIN_API_TOKEN).toBeUndefined();
+describe("auth env", () => {
+  it("defaults: no secrets, local URL, no admins", () => {
+    const e = parseEnv({});
+    expect(e.BETTER_AUTH_SECRET).toBeUndefined();
+    expect(e.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(e.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    expect(e.BETTER_AUTH_URL).toBe("http://localhost:3000");
+    expect(e.ADMIN_EMAILS).toBe("");
   });
 
-  it("is trimmed when set", () => {
-    expect(parseEnv({ ADMIN_API_TOKEN: " secret-token " }).ADMIN_API_TOKEN).toBe("secret-token");
+  it("treats blank secrets as unset and trims them", () => {
+    expect(parseEnv({ GOOGLE_CLIENT_ID: "  " }).GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(parseEnv({ BETTER_AUTH_SECRET: " s3cret " }).BETTER_AUTH_SECRET).toBe("s3cret");
   });
-});
 
-describe("removed scheduler variables", () => {
-  it("are no longer part of the parsed env", () => {
-    const parsed = parseEnv({ ENABLE_SCHEDULER: "true", CRAWL_INTERVAL_MINUTES: "5" });
-    expect(parsed).not.toHaveProperty("ENABLE_SCHEDULER");
-    expect(parsed).not.toHaveProperty("CRAWL_INTERVAL_MINUTES");
+  it("no longer reads ADMIN_API_TOKEN", () => {
+    expect(parseEnv({ ADMIN_API_TOKEN: "x" })).not.toHaveProperty("ADMIN_API_TOKEN");
   });
 });

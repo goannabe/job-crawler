@@ -46,6 +46,9 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/crawl/settings",
       "/api/v1/jobs",
       "/api/v1/jobs/{clusterId}",
+      "/api/v1/me",
+      "/api/v1/me/saved-jobs",
+      "/api/v1/me/saved-jobs/{id}",
       "/api/v1/stats",
     ]);
   });
@@ -75,12 +78,20 @@ describe("GET /api/v1/openapi.json", () => {
     expect(byName.page!.required).toBe(false);
   });
 
-  it("marks admin operations as bearer-protected and public ones as open", () => {
+  it("marks admin and account operations as cookie-protected and public ones as open", () => {
     const doc = buildOpenApiDocument() as unknown as Doc;
-    expect(doc.paths["/api/v1/crawl/settings"]!.patch!.security).toEqual([{ adminToken: [] }]);
-    expect(doc.paths["/api/v1/crawl/run"]!.post!.security).toEqual([{ adminToken: [] }]);
+    expect(doc.paths["/api/v1/crawl/settings"]!.patch!.security).toEqual([{ sessionCookie: [] }]);
+    expect(doc.paths["/api/v1/me"]!.get!.security).toEqual([{ sessionCookie: [] }]);
+    expect(doc.paths["/api/v1/me/saved-jobs/{id}"]!.delete!.security).toEqual([
+      { sessionCookie: [] },
+    ]);
+    expect(doc.paths["/api/v1/crawl/run"]!.post!.security).toEqual([{ sessionCookie: [] }]);
     expect(doc.paths["/api/v1/jobs"]!.get!.security).toBeUndefined();
-    expect(doc.components.securitySchemes.adminToken).toEqual({ type: "http", scheme: "bearer" });
+    expect(doc.components.securitySchemes.sessionCookie).toMatchObject({
+      type: "apiKey",
+      in: "cookie",
+    });
+    expect(doc.components.securitySchemes).not.toHaveProperty("adminToken");
   });
 
   it("describes the settings body from the shared schema, with dates as date-time", () => {
@@ -95,7 +106,12 @@ describe("GET /api/v1/openapi.json", () => {
         "Error",
         "JobDetail",
         "JobSearchPage",
+        "Me",
         "RunPage",
+        "SavedJob",
+        "SavedJobCreate",
+        "SavedJobPage",
+        "SavedJobPatch",
         "Stats",
       ].sort(),
     );

@@ -1,49 +1,95 @@
-import { describe, expect, it } from "@jest/globals";
-import { checkAdminToken, tokensMatch } from "@/lib/api/admin";
-import { ApiError } from "@/lib/api/http";
+import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { ADMIN_USER, mockEnv, NORMAL_USER, request, state } from "./helpers";
 
-const SECRET = "s3cret-token-value";
-const withAuth = (value?: string) =>
-  new Request("http://localhost/", { headers: value ? { authorization: value } : {} });
+let guards: typeof import("@/lib/api/admin");
+let csrf: typeof import("@/lib/api/csrf");
 
-function failure(fn: () => void): ApiError {
+beforeAll(async () => {
+  jest.resetModules();
+  mockEnv();
+  guards = await import("@/lib/api/admin");
+  csrf = await import("@/lib/api/csrf");
+});
+
+beforeEach(() => {
+  state.user = ADMIN_USER;
+});
+
+async function failure(fn: () => Promise<unknown>) {
   try {
-    fn();
+    await fn();
   } catch (e) {
-    return e as ApiError;
+    return e as { status: number; code: string };
   }
-  throw new Error("expected checkAdminToken to throw");
+  throw new Error("expected a rejection");
 }
 
-describe("tokensMatch", () => {
-  it("compares in constant time without length leaks", () => {
-    expect(tokensMatch(SECRET, SECRET)).toBe(true);
-    expect(tokensMatch("short", SECRET)).toBe(false);
-    expect(tokensMatch(`${SECRET}x`, SECRET)).toBe(false);
-    expect(tokensMatch("", SECRET)).toBe(false);
+describe("requireUser", () => {
+  it("returns the session user", async () => {
+    state.user = NORMAL_USER;
+    await expect(guards.requireUser(request("/"))).resolves.toEqual(NORMAL_USER);
+  });
+
+  it("is 401 when signed out", async () => {
+    state.user = null;
+    const err = await failure(() => guards.requireUser(request("/")));
+    expect(err).toMatchObject({ status: 401, code: "unauthorized" });
   });
 });
 
-describe("checkAdminToken", () => {
-  it("passes with the right bearer token", () => {
-    expect(() => checkAdminToken(withAuth(`Bearer ${SECRET}`), SECRET)).not.toThrow();
-    expect(() => checkAdminToken(withAuth(`bearer   ${SECRET}`), SECRET)).not.toThrow();
+describe("requireAdmin", () => {
+  it("passes an admin", async () => {
+    await expect(guards.requireAdmin(request("/"))).resolves.toEqual(ADMIN_USER);
   });
 
-  it("returns 401 for a missing, malformed or wrong token", () => {
-    for (const header of [undefined, "Bearer wrong", SECRET, "Basic abc", "Bearer "]) {
-      const err = failure(() => checkAdminToken(withAuth(header), SECRET));
-      expect(err.status).toBe(401);
-      expect(err.code).toBe("unauthorized");
+  it("is 401 when signed out and 403 for a normal user", async () => {
+    state.user = null;
+    expect(await failure(() => guards.requireAdmin(request("/")))).toMatchObject({ status: 401 });
+    state.user = NORMAL_USER;
+    expect(await failure(() => guards.requireAdmin(request("/")))).toMatchObject({
+      status: 403,
+      code: "forbidden",
+    });
+  });
+});
+
+describe("checkSameOrigin", () => {
+  const post = (headers: Record<string, string>, method = "POST") =>
+    new Request("http://localhost:3000/api/v1/me/saved-jobs", { method, headers });
+  const refused = (headers: Record<string, string>, method?: string) => {
+    try {
+      csrf.checkSameOrigin(post(headers, method));
+    } catch (e) {
+      return (e as { status: number; code: string }).code;
     }
+    return null;
+  };
+
+  it("never blocks safe methods", () => {
+    expect(refused({ origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "GET")).toBe(
+      null,
+    );
   });
 
-  it("refuses everything when ADMIN_API_TOKEN is not configured", () => {
-    for (const header of [undefined, "Bearer ", `Bearer ${SECRET}`, "Bearer undefined"]) {
-      const err = failure(() => checkAdminToken(withAuth(header), undefined));
-      expect(err.status).toBe(403);
-      expect(err.code).toBe("admin_disabled");
-    }
-    expect(failure(() => checkAdminToken(withAuth(`Bearer ${SECRET}`), "")).status).toBe(403);
+  it("allows same-origin browser requests and header-less clients", () => {
+    expect(refused({ origin: "http://localhost:3000" })).toBe(null);
+    expect(refused({ "sec-fetch-site": "same-origin" })).toBe(null);
+    expect(refused({})).toBe(null);
+  });
+
+  it.each(["POST", "PATCH", "PUT", "DELETE"])("refuses a cross-site %s", (method) => {
+    expect(refused({ origin: "https://evil.example" }, method)).toBe("cross_site_request");
+    expect(refused({ "sec-fetch-site": "cross-site" }, method)).toBe("cross_site_request");
+    expect(refused({ "sec-fetch-site": "same-site" }, method)).toBe("cross_site_request");
+  });
+
+  it("refuses an opaque or malformed Origin", () => {
+    expect(refused({ origin: "null" })).toBe("cross_site_request");
+    expect(refused({ origin: "not a url" })).toBe("cross_site_request");
+  });
+
+  it("refuses a different port or scheme of the same host", () => {
+    expect(refused({ origin: "http://localhost:4000" })).toBe("cross_site_request");
+    expect(refused({ origin: "https://localhost:3000" })).toBe("cross_site_request");
   });
 });

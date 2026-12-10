@@ -12,7 +12,12 @@ const schema = z.object({
 
   REED_API_KEY: optionalSecret,
   APIFY_TOKEN: optionalSecret,
-  ADMIN_API_TOKEN: optionalSecret,
+
+  BETTER_AUTH_SECRET: optionalSecret,
+  BETTER_AUTH_URL: z.string().trim().min(1).default("http://localhost:3000"),
+  GOOGLE_CLIENT_ID: optionalSecret,
+  GOOGLE_CLIENT_SECRET: optionalSecret,
+  ADMIN_EMAILS: z.string().default(""),
 
   CRAWLER_USER_AGENT: z
     .string()

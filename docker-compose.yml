@@ -1,7 +1,17 @@
+x-app-env: &app-env
+  env_file:
+    - path: ${UJC_ENV_FILE:-.env}
+      required: false
+  environment:
+    DATABASE_URL: postgres://ujc:ujc@postgres:5432/ujc
+    REDIS_URL: redis://redis:6379
+    BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${WEB_HOST_PORT:-3000}}
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
-    container_name: ujc-postgres
+    container_name: ${UJC_POSTGRES_CONTAINER:-ujc-postgres}
+    mem_limit: 512m
     environment:
       POSTGRES_USER: ujc
       POSTGRES_PASSWORD: ujc
@@ -18,7 +28,8 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: ujc-redis
+    container_name: ${UJC_REDIS_CONTAINER:-ujc-redis}
+    mem_limit: 256m
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
       - "${REDIS_HOST_PORT:-6379}:6379"
@@ -29,6 +40,52 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+      target: migrate
+    mem_limit: 512m
+    restart: "no"
+    environment:
+      DATABASE_URL: postgres://ujc:ujc@postgres:5432/ujc
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *app-env
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    mem_limit: 512m
+    restart: unless-stopped
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app-env
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    mem_limit: 512m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

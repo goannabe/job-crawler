@@ -1,16 +1,14 @@
-# Generated or vendored files
 package-lock.json
 **/.next/
 **/out/
 **/build/
 **/dist/
+**/generated/
 **/coverage/
 **/next-env.d.ts
 *.tsbuildinfo
 
-# Prose docs are formatted by hand
 *.md
 
-# Dot-folders hold local tool settings; .github is the only one that is code
 /.*/
 !/.github/

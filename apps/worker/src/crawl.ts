@@ -1,15 +1,4 @@
-/**
- * CLI for triggering crawls.
- *
- *   npm run crawl -- --list                     list sources
- *   npm run crawl -- --all                      queue every enabled source (worker must be running)
- *   npm run crawl -- greenhouse-monzo           queue one source by key
- *   npm run crawl -- greenhouse-monzo --inline  run fetch + process in this process (no worker/Redis queue needed)
- *   npm run crawl -- --reprocess [key]          re-normalise stored raw payloads, no network
- *
- * Also the entrypoint for a Kubernetes CronJob later (`--all`).
- */
-import { closeDb, crawlRuns, getDb, sources } from "@ujc/core/db";
+import { closeDb, getDb } from "@ujc/core/db";
 import {
   enqueueAllEnabled,
   enqueueCrawl,
@@ -18,7 +7,6 @@ import {
   runFetch,
 } from "@ujc/core/pipeline";
 import { closeQueues } from "@ujc/core/queue";
-import { eq } from "drizzle-orm";
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
@@ -26,14 +14,14 @@ const key = args.find((a) => !a.startsWith("--"));
 const db = getDb();
 
 async function findSource(k: string) {
-  const [s] = await db.select().from(sources).where(eq(sources.key, k));
+  const s = await db.source.findUnique({ where: { key: k } });
   if (!s) throw new Error(`No source with key "${k}". Try: npm run crawl -- --list`);
   return s;
 }
 
 try {
   if (flag("--list")) {
-    const all = await db.select().from(sources).orderBy(sources.type, sources.key);
+    const all = await db.source.findMany({ orderBy: [{ type: "asc" }, { key: "asc" }] });
     console.table(
       all.map((s) => ({
         key: s.key,
@@ -47,7 +35,6 @@ try {
     const res = await reprocessStored(s?.id);
     console.log(`Reprocessed: ${res.processed} jobs upserted, ${res.skipped} skipped.`);
   } else if (flag("--all")) {
-    // --fresh-only: skip sources crawled in the last N minutes (useful for a K8s CronJob).
     const freshIdx = args.indexOf("--fresh-only");
     const skipMins = freshIdx >= 0 ? Number(args[freshIdx + 1] ?? 60) : 0;
     const runs = await enqueueAllEnabled("cli", Number.isFinite(skipMins) ? skipMins : 0);
@@ -56,14 +43,14 @@ try {
     );
   } else if (key && flag("--inline")) {
     const s = await findSource(key);
-    const [run] = await db
-      .insert(crawlRuns)
-      .values({ sourceId: s.id, trigger: "cli-inline" })
-      .returning({ id: crawlRuns.id });
+    const run = await db.crawlRun.create({
+      data: { sourceId: s.id, trigger: "cli-inline" },
+      select: { id: true },
+    });
     let processed = 0;
     let skipped = 0;
-    await runFetch(s.id, run!.id, async (rawIds) => {
-      const r = await processRawBatch(run!.id, rawIds);
+    await runFetch(s.id, run.id, async (rawIds) => {
+      const r = await processRawBatch(run.id, rawIds);
       processed += r.processed;
       skipped += r.skipped;
     });

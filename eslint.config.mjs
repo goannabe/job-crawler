@@ -1,4 +1,3 @@
-// One flat config for the whole monorepo. `npm run lint` runs `eslint .` from the repo root.
 import js from "@eslint/js";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import prettier from "eslint-config-prettier/flat";
@@ -17,9 +16,9 @@ export default defineConfig([
     "**/dist/",
     "**/coverage/",
     "**/next-env.d.ts",
+    "**/generated/",
   ]),
 
-  // Base rules for every workspace (packages/core, apps/worker, apps/web).
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -27,7 +26,6 @@ export default defineConfig([
       globals: { ...globals.node },
     },
     rules: {
-      // Allow intentionally unused args/vars when prefixed with an underscore.
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
@@ -35,7 +33,6 @@ export default defineConfig([
     },
   },
 
-  // Next.js app: React, React Hooks, jsx-a11y and Next.js rules (Core Web Vitals preset).
   {
     files: WEB_FILES,
     extends: [nextVitals],
@@ -44,6 +41,5 @@ export default defineConfig([
     },
   },
 
-  // Must stay last: turns off stylistic rules that would fight with Prettier.
   prettier,
 ]);

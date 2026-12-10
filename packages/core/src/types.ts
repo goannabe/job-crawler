@@ -1,4 +1,4 @@
-export const SOURCE_TYPES = ["adzuna", "reed", "greenhouse", "lever", "jsonld"] as const;
+export const SOURCE_TYPES = ["reed", "greenhouse", "lever", "jsonld"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 export const REMOTE_TYPES = ["onsite", "hybrid", "remote", "unknown"] as const;
@@ -17,32 +17,19 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const SALARY_PERIODS = ["year", "month", "day", "hour"] as const;
 export type SalaryPeriod = (typeof SALARY_PERIODS)[number];
 
-/** One record exactly as a source returned it (the "bronze" layer). */
 export interface RawRecord {
-  /** Stable ID of the posting inside its source. */
   sourceJobId: string;
-  /** Untouched source payload; stored as JSONB so we can re-normalise later without re-crawling. */
   payload: unknown;
-  /**
-   * What to hash to detect changes. Defaults to `payload`.
-   * Adapters override it to ignore volatile fields (e.g. per-request tracking tokens).
-   */
   hashInput?: unknown;
 }
 
-/**
- * What an adapter extracts from a raw payload: source-specific fields mapped onto
- * common names, but not yet cleaned. The shared normaliser turns this into a `NormalizedJob`.
- */
 export interface JobDraft {
   sourceJobId: string;
   url: string;
   title: string;
   company: string;
   locationRaw?: string | null;
-  /** Extra location strings (e.g. Adzuna's area hierarchy, Lever's allLocations). */
   locationHints?: string[];
-  /** Explicit remote flag when the source provides one. */
   remote?: RemoteType | null;
   employmentRaw?: string | null;
   salary?: {
@@ -59,7 +46,6 @@ export interface JobDraft {
   expiresAt?: Date | null;
 }
 
-/** The canonical, source-independent job (the "silver" layer). */
 export interface NormalizedJob {
   sourceJobId: string;
   url: string;

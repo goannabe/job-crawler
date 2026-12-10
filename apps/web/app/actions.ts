@@ -2,10 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
 import { SOURCE_TYPES, type SourceType } from "@ujc/core";
 import { getAdapter } from "@ujc/core/adapters";
-import { getDb, sources } from "@ujc/core/db";
+import { getDb, type Prisma } from "@ujc/core/db";
 import { enqueueAllEnabled, enqueueCrawl } from "@ujc/core/pipeline";
 
 export async function crawlSource(formData: FormData) {
@@ -24,13 +23,13 @@ export async function crawlAll() {
 export async function toggleSource(formData: FormData) {
   const id = Number(formData.get("sourceId"));
   const enabled = formData.get("enabled") === "true";
-  await getDb().update(sources).set({ enabled }).where(eq(sources.id, id));
+  await getDb().source.updateMany({ where: { id }, data: { enabled } });
   revalidatePath("/sources");
 }
 
 export async function deleteSource(formData: FormData) {
   const id = Number(formData.get("sourceId"));
-  await getDb().delete(sources).where(eq(sources.id, id));
+  await getDb().source.deleteMany({ where: { id } });
   revalidatePath("/sources");
   revalidatePath("/");
 }
@@ -69,12 +68,11 @@ export async function addSource(
     };
   }
 
-  const inserted = await getDb()
-    .insert(sources)
-    .values({ key, name, type, config: parsed.data as Record<string, unknown> })
-    .onConflictDoNothing({ target: sources.key })
-    .returning({ id: sources.id });
-  if (!inserted.length) return { error: `A source with key "${key}" already exists.` };
+  const { count } = await getDb().source.createMany({
+    data: [{ key, name, type, config: parsed.data as Prisma.InputJsonObject }],
+    skipDuplicates: true,
+  });
+  if (!count) return { error: `A source with key "${key}" already exists.` };
 
   revalidatePath("/sources");
   return { ok: true };

@@ -7,15 +7,13 @@ export interface ParsedSalary {
   raw: string | null;
 }
 
-/** Rough UK conversion factors used only for sorting/filtering by annual pay. */
 const ANNUAL_FACTOR: Record<SalaryPeriod, number> = {
   year: 1,
   month: 12,
-  day: 225, // ~45 working weeks for contractors
-  hour: 1950, // 37.5h x 52 weeks
+  day: 225,
+  hour: 1950,
 };
 
-/** Plausible ranges per period; anything outside is probably not a salary ("£2bn raised"). */
 const PLAUSIBLE: Record<SalaryPeriod, [number, number]> = {
   year: [10_000, 600_000],
   month: [800, 50_000],
@@ -23,7 +21,6 @@ const PLAUSIBLE: Record<SalaryPeriod, [number, number]> = {
   hour: [8, 400],
 };
 
-/** Guess the period from magnitude when the source doesn't say (Reed mixes annual and daily rates). */
 export function inferPeriod(min: number | null, max: number | null): SalaryPeriod | null {
   const ref = max ?? min;
   if (ref == null || ref <= 0) return null;
@@ -64,7 +61,6 @@ function periodFromText(tail: string): SalaryPeriod | null {
   return null;
 }
 
-/** Extracts the first plausible GBP salary from free text, e.g. "£45k - £55k per annum". */
 export function parseSalaryText(text: string | null | undefined): ParsedSalary | null {
   if (!text) return null;
   for (const m of text.matchAll(SALARY_RE)) {
@@ -76,7 +72,6 @@ export function parseSalaryText(text: string | null | undefined): ParsedSalary |
     const explicit = periodFromText(tail);
     const period = explicit ?? inferPeriod(min, max);
     if (!period) continue;
-    // Without an explicit period, a lone small amount ("£500 learning budget") is too ambiguous.
     if (!explicit && max == null && period !== "year") continue;
     if (!isPlausible(min, period) || (max != null && !isPlausible(max, period))) continue;
     return { min, max, period, raw: whole.trim().slice(0, 80) };

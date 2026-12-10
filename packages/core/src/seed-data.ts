@@ -8,20 +8,7 @@ export interface SeedSource {
   enabled: boolean;
 }
 
-/**
- * Default sources. Greenhouse/Lever boards were verified (Nov 2026) to exist and list UK roles.
- * Companies change ATS providers over time, so a board returning 404/0 jobs just means "remove or update it".
- * Watch out for name clashes: e.g. the "wise" and "cleo" Greenhouse boards belong to unrelated US companies.
- */
 export const SEED_SOURCES: SeedSource[] = [
-  // --- Official APIs (need free keys) ---
-  {
-    key: "adzuna-it",
-    name: "Adzuna – IT jobs",
-    type: "adzuna",
-    config: { what: "", category: "it-jobs", maxDaysOld: 7, maxPages: 5, resultsPerPage: 50 },
-    enabled: true,
-  },
   {
     key: "reed-software",
     name: "Reed – software engineer",
@@ -30,7 +17,6 @@ export const SEED_SOURCES: SeedSource[] = [
     enabled: true,
   },
 
-  // --- Public ATS boards (no key) ---
   {
     key: "greenhouse-monzo",
     name: "Monzo (Greenhouse)",

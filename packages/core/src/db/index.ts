@@ -1,30 +1,21 @@
-import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { env } from "../env";
-import * as schema from "./schema";
+import { PrismaClient } from "../generated/prisma/client";
 
-export * from "./schema";
-export { schema };
+export { Prisma, PrismaClient } from "../generated/prisma/client";
+export type { CrawlRun, Job, JobCluster, RawJob, Source } from "../generated/prisma/client";
 
-export type Db = PostgresJsDatabase<typeof schema>;
+const g = globalThis as unknown as { __ujcPrisma?: PrismaClient };
 
-// Cache on globalThis so Next.js hot reloads don't open a new pool on every edit.
-const g = globalThis as unknown as { __ujcSql?: postgres.Sql; __ujcDb?: Db };
-
-/** Raw SQL client (postgres.js) — used for the hand-written search queries. */
-export function getSql(): postgres.Sql {
-  g.__ujcSql ??= postgres(env().DATABASE_URL, { max: 10, onnotice: () => {} });
-  return g.__ujcSql;
-}
-
-/** Typed query builder (Drizzle) — used for writes and simple reads. */
-export function getDb(): Db {
-  g.__ujcDb ??= drizzle(getSql(), { schema });
-  return g.__ujcDb;
+export function getDb(): PrismaClient {
+  g.__ujcPrisma ??= new PrismaClient({
+    adapter: new PrismaPg({ connectionString: env().DATABASE_URL, max: 10 }),
+  });
+  return g.__ujcPrisma;
 }
 
 export async function closeDb(): Promise<void> {
-  await g.__ujcSql?.end({ timeout: 5 });
-  g.__ujcSql = undefined;
-  g.__ujcDb = undefined;
+  const client = g.__ujcPrisma;
+  g.__ujcPrisma = undefined;
+  await client?.$disconnect();
 }

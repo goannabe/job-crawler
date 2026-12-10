@@ -5,10 +5,8 @@ import type { RemoteType, SalaryPeriod } from "../types";
 import { chunk, type SourceAdapter } from "./types";
 
 const configSchema = z.object({
-  /** The company's Lever site name: jobs.lever.co/{site} */
   site: z.string().min(1),
   companyName: z.string().optional(),
-  /** Lever has a separate EU instance (api.eu.lever.co) for some companies. */
   instance: z.enum(["global", "eu"]).default("global"),
   ukOnly: z.boolean().default(true),
 });

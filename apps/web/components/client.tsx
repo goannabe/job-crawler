@@ -33,7 +33,6 @@ export function NavLinks() {
   );
 }
 
-/** Submit button that shows a pending label while its form's server action runs. */
 export function SubmitButton({
   children,
   pendingLabel,
@@ -51,7 +50,6 @@ export function SubmitButton({
   );
 }
 
-/** Re-fetches server data on an interval while `active` (e.g. while crawls are running). */
 export function AutoRefresh({
   active,
   intervalMs = 3000,

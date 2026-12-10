@@ -68,7 +68,6 @@ export const EMPLOYMENT_LABEL: Record<EmploymentType, string> = {
 };
 
 export const SOURCE_LABEL: Record<SourceType, string> = {
-  adzuna: "Adzuna",
   reed: "Reed",
   greenhouse: "Greenhouse",
   lever: "Lever",

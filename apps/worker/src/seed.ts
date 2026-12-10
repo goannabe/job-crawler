@@ -1,14 +1,10 @@
 import { SEED_SOURCES } from "@ujc/core";
-import { closeDb, getDb, sources } from "@ujc/core/db";
+import { closeDb } from "@ujc/core/db";
+import { seedSources } from "@ujc/core/seed";
 
-const db = getDb();
-const inserted = await db
-  .insert(sources)
-  .values(SEED_SOURCES)
-  .onConflictDoNothing({ target: sources.key })
-  .returning({ key: sources.key });
+const inserted = await seedSources();
 console.log(
   `Seeded ${inserted.length} new source(s) (${SEED_SOURCES.length - inserted.length} already existed).`,
 );
-for (const s of inserted) console.log(`  + ${s.key}`);
+for (const key of inserted) console.log(`  + ${key}`);
 await closeDb();

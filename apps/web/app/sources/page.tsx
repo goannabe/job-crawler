@@ -1,4 +1,4 @@
-import { adapterCatalog, getAdapter } from "@ujc/core/adapters";
+import { adapterCatalog, adapters } from "@ujc/core/adapters";
 import { env } from "@ujc/core/env";
 import { listSources } from "@ujc/core/queries";
 import { crawlAll, crawlSource, deleteSource, toggleSource } from "@/app/actions";
@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function SourcesPage() {
   const list = await listSources();
   const e = env();
-  const missingEnv = (type: Parameters<typeof getAdapter>[0]) =>
-    getAdapter(type).requiredEnv.filter((k) => !e[k]);
+  const missingEnv = (type: keyof typeof adapters) =>
+    (adapters[type]?.requiredEnv ?? []).filter((k) => !e[k]);
 
   return (
     <div className="space-y-8">

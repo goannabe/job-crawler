@@ -14,11 +14,6 @@ function isRepoRoot(dir: string): boolean {
 
 let loaded = false;
 
-/**
- * Walks up from `start` to the monorepo root and loads the first `.env` it finds,
- * so every app shares the single root `.env`. Never looks above the repo root.
- * Variables already in the environment win (Docker/K8s env overrides the file).
- */
 export function loadRootEnv(start: string = process.cwd()): string | null {
   if (loaded) return null;
   loaded = true;

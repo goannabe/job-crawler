@@ -1,9 +1,5 @@
-# Local infrastructure for development.
-# Phase 3 will add the web + worker containers to this file.
 services:
   postgres:
-    # pgvector image = official Postgres 17 + the pgvector extension,
-    # so Phase 2 (embeddings for semantic dedupe) needs no data migration.
     image: pgvector/pgvector:pg17
     container_name: ujc-postgres
     environment:

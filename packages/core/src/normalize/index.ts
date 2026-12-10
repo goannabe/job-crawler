@@ -16,11 +16,6 @@ function cleanNumber(n: number | null | undefined): number | null {
   return Math.round(n);
 }
 
-/**
- * Deduplication key — the heart of cross-source matching (Phase 1, no AI):
- * same normalised company + same normalised title + same place = same posting.
- * Indexed in Postgres, so matching is a hash/B-tree lookup, not an O(n²) comparison.
- */
 export function buildDedupeKey(
   job: Pick<NormalizedJob, "companyNormalized" | "titleNormalized" | "city" | "region" | "remote">,
 ): string {
@@ -28,7 +23,6 @@ export function buildDedupeKey(
   return [job.companyNormalized, job.titleNormalized, place.toLowerCase()].join("|");
 }
 
-/** Turns a source-specific draft into the canonical job shape. Pure function — easy to unit test. */
 export function normalizeDraft(draft: JobDraft): NormalizedJob {
   const title = collapseWhitespace(htmlToText(decodeEntities(draft.title)));
   const company = collapseWhitespace(draft.company || "Unknown");
@@ -47,7 +41,6 @@ export function normalizeDraft(draft: JobDraft): NormalizedJob {
     ...(draft.locationHints ?? []),
   );
 
-  // Salary: structured fields first, then the title, then the description text.
   let salaryMin = cleanNumber(draft.salary?.min);
   let salaryMax = cleanNumber(draft.salary?.max);
   let salaryPeriod: SalaryPeriod | null = draft.salary?.period ?? null;
@@ -71,7 +64,6 @@ export function normalizeDraft(draft: JobDraft): NormalizedJob {
     salaryCurrency ??= "GBP";
     if (salaryMin != null && salaryMax != null && salaryMax < salaryMin)
       [salaryMin, salaryMax] = [salaryMax, salaryMin];
-    // Drop obviously broken values instead of polluting salary filters.
     const ref = salaryMax ?? salaryMin;
     if (salaryPeriod && ref != null && !isPlausible(ref, salaryPeriod)) {
       salaryMin = salaryMax = null;

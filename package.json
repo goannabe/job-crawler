@@ -30,7 +30,11 @@
     "format:check": "prettier --check . --ignore-path .gitignore --ignore-path .prettierignore",
     "postinstall": "npm run db:generate",
     "test": "jest",
+    "test:coverage": "jest --coverage",
     "test:integration": "jest -c jest.integration.config.mjs --runInBand",
+    "test:integration:coverage": "jest -c jest.integration.config.mjs --runInBand --coverage",
+    "audit:prod": "tsx scripts/audit-gate.mts",
+    "coverage:summary": "tsx scripts/coverage-summary.mts",
     "build": "npm run build -w @ujc/web",
     "smoke": "tsx scripts/smoke.mts",
     "stripe:setup": "tsx packages/core/src/cli/stripe-setup.ts"

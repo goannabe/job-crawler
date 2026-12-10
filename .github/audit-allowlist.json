@@ -1,0 +1,6 @@
+[
+  {
+    "id": "GHSA-7589-6fvf-x4pw",
+    "reason": "Reached only through @prisma/client -> prisma (optional peer) -> @prisma/config -> effect. The Prisma CLI is a devDependency of @ujc/core, used in the migrate stage only, with no attacker-controlled config input, and effect is absent from the web and worker runtime bundles. Prisma 7.10.1 pins effect 3.20.0 and is the latest stable release. Remove this entry when Prisma updates."
+  }
+]

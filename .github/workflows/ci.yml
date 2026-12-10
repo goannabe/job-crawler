@@ -73,17 +73,52 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Test
-        run: npm test
+      - name: Test with coverage
+        run: npm run test:coverage
 
       - name: Apply migrations
         run: npm run db:deploy
 
-      - name: Integration test
-        run: npm run test:integration
+      - name: Integration test with coverage
+        run: npm run test:integration:coverage
 
       - name: Build web app
         run: npm run build
 
       - name: Smoke test module graph under plain Node
         run: npm run smoke
+
+      - name: Write coverage summary
+        if: ${{ !cancelled() }}
+        run: npm run coverage:summary
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 14
+          if-no-files-found: ignore
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Audit production dependencies
+        run: npm run audit:prod

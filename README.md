@@ -228,12 +228,12 @@ docker compose -p ujc2 up --build
 
 Both images are built from the repository root: `apps/web/Dockerfile` (Next.js standalone output, about 230 MB) and `apps/worker/Dockerfile` (the worker bundled into one file with esbuild, about 175 MB). The worker Dockerfile also has a `migrate` target used by compose. Both run as a non-root user.
 
-`.github/workflows/docker.yml` builds both images on every pull request without pushing. On a push to `main` it pushes them to GitHub Container Registry with the built-in `GITHUB_TOKEN`:
+`.github/workflows/docker.yml` builds both images on every pull request without pushing. After the `CI` workflow succeeds on a push to `main`, it pushes them to GitHub Container Registry with the built-in `GITHUB_TOKEN`:
 
 - `ghcr.io/<owner>/job-crawler-web`
 - `ghcr.io/<owner>/job-crawler-worker`
 
-Each is tagged with the full commit SHA and `latest`. The `migrate` image is not published yet.
+Each is tagged with the full SHA of the commit CI tested, and `latest`. The `migrate` image is not published yet.
 
 ## Database and migrations
 
@@ -255,6 +255,36 @@ The schema lives in `packages/core/prisma/schema.prisma` (Prisma 7.10, `prisma-c
 ### Integration tests
 
 `npm run test:integration` creates the `ujc_test` database on the same Postgres if it is missing, runs `prisma migrate deploy` on it, and truncates the tables before each test. It refuses to run against any database whose name doesn't end in `_test`. Set `TEST_DATABASE_URL` to use another server. `npm test` stays unit-only.
+
+## Continuous integration
+
+Three workflows live in `.github/workflows/`.
+
+| Workflow | Jobs (check names) | Runs on |
+|---|---|---|
+| `ci.yml` (CI) | `Lint, typecheck, test, build`, `Dependency audit` | every PR, pushes to `main` |
+| `docker.yml` (Docker) | `Build web image`, `Build worker image` (no push); `Publish web image`, `Publish worker image` | PRs; publish only after CI succeeded on `main` |
+| `codeql.yml` (CodeQL) | `Check repository visibility`, `Analyze (javascript-typescript)` | PRs, pushes to `main`, weekly |
+
+**What blocks a PR.** The `Lint, typecheck, test, build` job runs lint, Prettier, typecheck, unit tests with coverage, migrations on an empty Postgres, integration tests with coverage (Postgres 17 and Redis 7 service containers), the web build and a plain-Node smoke test. Any failing step fails the job. `Dependency audit` fails on a production dependency advisory of `high` or above unless it is listed in `.github/audit-allowlist.json` with a reason. Both Docker image builds must succeed too.
+
+**Coverage.** `npm run test:coverage` (unit) and `npm run test:integration:coverage` write to `coverage/unit` and `coverage/integration`. Each Jest config has a global threshold set just under the current numbers, so coverage can't quietly collapse; raise it when coverage rises. CI writes statements, branches, functions, lines (total and the 10 lowest files) to the run's job summary and uploads the `coverage` artifact (lcov and the HTML report). `npm run coverage:summary` prints the same tables locally.
+
+**Audit.** `npm run audit:prod` runs `npm audit --omit=dev`, prints a table and appends it to the job summary. Set `AUDIT_FAIL_ON=critical` to loosen the gate. `npm audit fix --force` suggests downgrading Prisma and Cheerio: don't take it. Remaining advisories and why they don't apply at runtime are listed in the allow-list reasons and below the gate in each summary.
+
+**Publishing images.** `docker.yml` listens for `CI` finishing on `main`. It publishes only when the conclusion is `success` and the trigger was a push, checks out the exact commit CI tested (`workflow_run.head_sha`) and tags the images with that SHA and `latest`. A red CI means no new image.
+
+**No bots.** There is no Dependabot and no PR-comment bot. Results go to job summaries, which you open from the run page.
+
+**CodeQL and branch protection switch on with the repository going public.** Both need a public repo on a free GitHub account. Until then the CodeQL `Analyze` job is skipped (the `Check repository visibility` job reads `private` from the API), so nothing fails. Once the repo is public CodeQL starts by itself. To protect `main`, create a fine-grained token with Administration: write on this repo, then run:
+
+```bash
+read -s GITHUB_TOKEN; export GITHUB_TOKEN
+scripts/apply-branch-protection.sh                             # owner/repo from the origin remote
+scripts/apply-branch-protection.sh --dry-run                   # validate the ruleset, no network
+```
+
+It creates or updates the ruleset in `.github/rulesets/main.json`: PR required (no approvals needed), the four required checks above (`Lint, typecheck, test, build`, `Dependency audit`, `Build web image`, `Build worker image`), no force-push, no deletion, CodeQL results of `high` or above block merging, and repository admins can bypass. Run it after CodeQL has analysed `main` once, so the code scanning rule has results to read.
 
 ## Authentication
 
@@ -454,7 +484,7 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | 🚧 in review |
 | **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, Apify connector with a monthly credit guard | 🚧 in review |
 | **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | 🚧 in review |
-| **M7** CI hardening | coverage on PRs, CodeQL, branch protection | ⬜ |
+| **M7** CI hardening | coverage and audit in the job summary, CodeQL, publish gated on CI, branch protection ruleset | 🚧 in review |
 | **M8** Docs | screenshots, decisions and trade-offs, demo flow | ⬜ |
 | **M9** Private cloud | k3s, Helm, HTTPS via cert-manager, Sealed Secrets, ArgoCD, Prometheus + Grafana, backups | ⬜ |
 

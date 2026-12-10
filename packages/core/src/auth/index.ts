@@ -55,7 +55,13 @@ export function createAuth() {
     secret: authSecret(),
     database: prismaAdapter(getDb(), { provider: "postgresql" }),
     socialProviders: isGoogleConfigured()
-      ? { google: { clientId: e.GOOGLE_CLIENT_ID!, clientSecret: e.GOOGLE_CLIENT_SECRET! } }
+      ? {
+          google: {
+            clientId: e.GOOGLE_CLIENT_ID!,
+            clientSecret: e.GOOGLE_CLIENT_SECRET!,
+            prompt: "select_account",
+          },
+        }
       : {},
     user: {
       additionalFields: {

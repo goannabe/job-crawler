@@ -2,7 +2,6 @@ import { describe, expect, it } from "@jest/globals";
 import {
   buildDedupeKey,
   detectRemote,
-  isUkLocation,
   normalizeCompany,
   normalizeDraft,
   normalizeEmployment,
@@ -59,14 +58,6 @@ describe("location", () => {
       region: "North West",
       postcodeArea: "M1",
     });
-  });
-  it("detects UK vs non-UK", () => {
-    expect(isUkLocation("Remote (UK)")).toBe(true);
-    expect(isUkLocation("London (GB)")).toBe(true);
-    expect(isUkLocation("Barcelona")).toBe(false);
-    expect(isUkLocation("München (DE)")).toBe(false);
-    expect(isUkLocation("Cambridge, MA")).toBe(false);
-    expect(isUkLocation("Belfast, Northern Ireland")).toBe(true);
   });
 });
 

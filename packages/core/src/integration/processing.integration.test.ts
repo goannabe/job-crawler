@@ -18,7 +18,7 @@ describe("processRawBatch", () => {
 
   it("turns raw payloads into jobs and skips non-UK postings", async () => {
     const { result } = await seedFixtureJobs();
-    expect(result).toEqual({ processed: 4, skipped: 1 });
+    expect(result).toMatchObject({ processed: 4, skipped: 1 });
 
     const jobs = await db().job.findMany({ orderBy: { id: "asc" } });
     expect(jobs).toHaveLength(4);
@@ -85,7 +85,7 @@ describe("processRawBatch", () => {
       "hash-1001-berlin",
     );
     const res = await processRawBatch(null, [rawId], silent);
-    expect(res).toEqual({ processed: 0, skipped: 1 });
+    expect(res).toMatchObject({ processed: 0, skipped: 1 });
     expect(await db().job.count({ where: { sourceJobId: "1001" } })).toBe(0);
   });
 
@@ -166,7 +166,7 @@ describe("reprocessStored", () => {
     );
 
     const res = await reprocessStored(undefined, silent);
-    expect(res).toEqual({ processed: 1, skipped: 0 });
+    expect(res).toMatchObject({ processed: 1, skipped: 0 });
     const jobs = await db().job.findMany();
     expect(jobs).toHaveLength(1);
     expect(jobs[0]!.title).toBe("New Title");

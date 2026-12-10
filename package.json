@@ -13,11 +13,15 @@
     "db:generate": "npm run db:generate -w @ujc/core",
     "db:migrate": "npm run db:migrate -w @ujc/core",
     "db:deploy": "npm run db:deploy -w @ujc/core",
+    "postdb:deploy": "npm run db:generate",
     "db:studio": "npm run db:studio -w @ujc/core",
     "db:seed": "npm run seed -w @ujc/worker",
     "setup": "npm run infra:up && npm run db:deploy && npm run db:seed",
+    "predev": "npm run db:generate",
     "dev": "concurrently -k -n web,worker -c cyan,magenta \"npm run dev -w @ujc/web\" \"npm run dev -w @ujc/worker\"",
+    "predev:web": "npm run db:generate",
     "dev:web": "npm run dev -w @ujc/web",
+    "predev:worker": "npm run db:generate",
     "dev:worker": "npm run dev -w @ujc/worker",
     "crawl": "npm run crawl -w @ujc/worker --",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -27,7 +31,8 @@
     "postinstall": "npm run db:generate",
     "test": "jest",
     "test:integration": "jest -c jest.integration.config.mjs --runInBand",
-    "build": "npm run build -w @ujc/web"
+    "build": "npm run build -w @ujc/web",
+    "smoke": "tsx scripts/smoke.mts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

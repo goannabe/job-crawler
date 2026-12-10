@@ -1,0 +1,37 @@
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+
+const modules = [
+  "packages/core/src/config.ts",
+  "packages/core/src/cron.ts",
+  "packages/core/src/schedule.ts",
+  "packages/core/src/queue.ts",
+  "packages/core/src/env.ts",
+  "packages/core/src/pipeline.ts",
+  "packages/core/src/adapters/index.ts",
+  "packages/core/src/services/index.ts",
+  "apps/worker/src/startup.ts",
+];
+
+let failed = false;
+for (const file of modules) {
+  try {
+    await import(pathToFileURL(resolve(root, file)).href);
+    console.log(`ok   ${file}`);
+  } catch (err) {
+    failed = true;
+    console.error(`FAIL ${file}: ${(err as Error).message}`);
+  }
+}
+
+const { validateCron } = await import(
+  pathToFileURL(resolve(root, "packages/core/src/cron.ts")).href
+);
+if (validateCron("0 6 * * 1,4") !== null || validateCron("0 6 31 4 *") === null) {
+  failed = true;
+  console.error("FAIL cron validation behaves wrongly under plain Node");
+}
+
+process.exit(failed ? 1 : 0);

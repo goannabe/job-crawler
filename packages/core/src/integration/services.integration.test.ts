@@ -1,6 +1,18 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@jest/globals";
-import { getCluster, getStats, listRuns, listSources, searchJobs } from "../queries";
-import { db, disconnect, resetDb, seedFixtureJobs, staleDate } from "./helpers";
+import {
+  getJob,
+  getStats,
+  listRuns,
+  listSources,
+  searchJobs as search,
+  updateCrawlSettings,
+} from "../services";
+import { createSource, db, disconnect, resetDb, seedFixtureJobs, staleDate } from "./helpers";
+
+const searchJobs = async (p: Parameters<typeof search>[0]) => {
+  const res = await search(p);
+  return { results: res.data, total: res.total, page: res.page, pageSize: res.pageSize };
+};
 
 describe("searchJobs", () => {
   beforeAll(async () => {
@@ -18,9 +30,12 @@ describe("searchJobs", () => {
     expect(new Set(res.results.map((r) => r.clusterId)).size).toBe(3);
 
     const merged = res.results.find((r) => r.title === "Senior Backend Engineer")!;
-    expect(merged.listings).toHaveLength(2);
-    expect(merged.listings.map((l) => l.sourceType).sort()).toEqual(["greenhouse", "lever"]);
-    expect(merged.listings.map((l) => l.sourceName)).toEqual(["greenhouse-acme", "lever-acme"]);
+    expect(merged.listingCount).toBe(2);
+    expect(merged.sources).toEqual([
+      { type: "greenhouse", name: "greenhouse-acme", count: 1 },
+      { type: "lever", name: "lever-acme", count: 1 },
+    ]);
+    expect(merged).not.toHaveProperty("listings");
   });
 
   it("picks the posting with the longest description as the representative", async () => {
@@ -57,18 +72,18 @@ describe("searchJobs", () => {
     expect(titles(await searchJobs({ employmentType: "full_time" }))).toEqual([
       "Senior Backend Engineer",
     ]);
-    const lever = await searchJobs({ sourceType: "lever" });
+    const lever = await searchJobs({ source: "lever" });
     expect(titles(lever)).toEqual(["Senior Backend Engineer"]);
-    expect(lever.results[0]!.listings).toHaveLength(2);
+    expect(lever.results[0]!.listingCount).toBe(2);
   });
 
   it("filters by minimum annual salary", async () => {
-    expect(titles(await searchJobs({ minSalary: 80000 }))).toEqual(["Senior Backend Engineer"]);
-    expect(titles(await searchJobs({ minSalary: 45000 }))).toEqual([
+    expect(titles(await searchJobs({ salaryMin: 80000 }))).toEqual(["Senior Backend Engineer"]);
+    expect(titles(await searchJobs({ salaryMin: 45000 }))).toEqual([
       "Data Analyst",
       "Senior Backend Engineer",
     ]);
-    expect((await searchJobs({ minSalary: 200000 })).total).toBe(0);
+    expect((await searchJobs({ salaryMin: 200000 })).total).toBe(0);
   });
 
   it("filters by posting age", async () => {
@@ -102,8 +117,14 @@ describe("searchJobs", () => {
     expect(p2.results).toHaveLength(1);
     const ids = [...p1.results, ...p2.results].map((r) => r.clusterId);
     expect(new Set(ids).size).toBe(3);
-    expect((await searchJobs({ page: 9 })).total).toBe(0);
-    expect((await searchJobs({ pageSize: 1000 })).results).toHaveLength(3);
+    const beyond = await searchJobs({ page: 999 });
+    expect(beyond.results).toHaveLength(0);
+    expect(beyond.total).toBe(3);
+    expect(beyond.page).toBe(999);
+    expect((await searchJobs({ page: 9, q: "nothing-matches-this" })).total).toBe(0);
+    const capped = await searchJobs({ pageSize: 1000 });
+    expect(capped.pageSize).toBe(100);
+    expect(capped.results).toHaveLength(3);
   });
 
   describe("freshness", () => {
@@ -127,7 +148,7 @@ describe("searchJobs", () => {
       });
       const res = await searchJobs({ q: "Backend" });
       expect(res.total).toBe(1);
-      expect(res.results[0]!.listings).toHaveLength(2);
+      expect(res.results[0]!.listingCount).toBe(2);
     });
 
     it("hides expired postings", async () => {
@@ -146,10 +167,10 @@ describe("read queries", () => {
   });
   afterAll(disconnect);
 
-  it("getCluster returns every posting in a cluster, longest description first", async () => {
+  it("getJob returns every posting in a cluster, longest description first", async () => {
     await seedFixtureJobs();
     const gh = await db().job.findFirstOrThrow({ where: { sourceJobId: "1001" } });
-    const cluster = await getCluster(gh.clusterId!);
+    const cluster = await getJob(gh.clusterId!);
     expect(cluster?.dedupeKey).toBe(gh.dedupeKey);
     expect(cluster?.jobs.map((j) => j.sourceType)).toEqual(["lever", "greenhouse"]);
     expect(cluster?.jobs[0]).toMatchObject({
@@ -157,7 +178,7 @@ describe("read queries", () => {
       salaryMax: 90000,
       category: "Engineering",
     });
-    expect(await getCluster(987654)).toBeNull();
+    expect(await getJob(987654)).toBeNull();
   });
 
   it("listSources reports job counts and the latest run", async () => {
@@ -200,15 +221,65 @@ describe("read queries", () => {
     await db().crawlRun.create({
       data: { sourceId: acmeGh.id, status: "failed", createdAt: new Date("2026-12-02T00:00:00Z") },
     });
-    const runs = await listRuns(1);
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({ status: "failed", sourceName: "greenhouse-acme" });
-    expect(await listRuns()).toHaveLength(2);
+    const first = await listRuns({ pageSize: 1 });
+    expect(first.data).toHaveLength(1);
+    expect(first.total).toBe(2);
+    expect(first.data[0]).toMatchObject({ status: "failed", sourceName: "greenhouse-acme" });
+    expect((await listRuns({ pageSize: 1, page: 2 })).data[0]?.status).toBe("succeeded");
+    expect((await listRuns()).data).toHaveLength(2);
+    const onlyFailed = await listRuns({ status: "failed" });
+    expect(onlyFailed.total).toBe(1);
+    expect(onlyFailed.data[0]?.status).toBe("failed");
   });
 
-  it("getStats counts jobs, clusters, duplicates and enabled sources", async () => {
+  it("getStats counts jobs, clusters, duplicates and sources of enabled providers", async () => {
     await seedFixtureJobs();
-    await db().source.update({ where: { key: "greenhouse-beta" }, data: { enabled: false } });
+    await updateCrawlSettings({ providers: { greenhouse: true, lever: true } });
+    expect(await getStats()).toEqual({ jobs: 4, clusters: 3, duplicates: 1, sources: 3 });
+    await updateCrawlSettings({ providers: { lever: false } });
     expect(await getStats()).toEqual({ jobs: 4, clusters: 3, duplicates: 1, sources: 2 });
+    await updateCrawlSettings({ providers: { lever: true } });
+  });
+});
+
+describe("search result source summary", () => {
+  beforeEach(async () => {
+    await resetDb();
+  });
+  afterAll(disconnect);
+
+  it("counts listings per source for a cluster fed by one source many times", async () => {
+    const reed = await createSource("reed-software", "reed", {});
+    for (let i = 1; i <= 5; i++) {
+      await db().jobCluster.upsert({
+        where: { dedupeKey: "acme|trainee|uk" },
+        create: { dedupeKey: "acme|trainee|uk" },
+        update: {},
+      });
+      const cluster = await db().jobCluster.findUniqueOrThrow({
+        where: { dedupeKey: "acme|trainee|uk" },
+      });
+      await db().job.create({
+        data: {
+          sourceId: reed.id,
+          sourceJobId: `r${i}`,
+          clusterId: cluster.id,
+          url: `https://reed.example/${i}`,
+          title: "Trainee",
+          titleNormalized: "trainee",
+          company: "Acme",
+          companyNormalized: "acme",
+          dedupeKey: "acme|trainee|uk",
+          contentHash: `h${i}`,
+          locationRaw: `Town ${i}`,
+        },
+      });
+    }
+    const res = await search({});
+    expect(res.total).toBe(1);
+    expect(res.data[0]!.listingCount).toBe(5);
+    expect(res.data[0]!.sources).toEqual([{ type: "reed", name: "reed-software", count: 5 }]);
+    const detail = await getJob(res.data[0]!.clusterId);
+    expect(detail?.jobs).toHaveLength(5);
   });
 });

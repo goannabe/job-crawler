@@ -30,6 +30,7 @@ export interface JobDraft {
   company: string;
   locationRaw?: string | null;
   locationHints?: string[];
+  countryCode?: string | null;
   remote?: RemoteType | null;
   employmentRaw?: string | null;
   salary?: {

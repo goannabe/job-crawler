@@ -128,13 +128,6 @@ const REGION_RE = new RegExp(
     .join("|")})\\b`,
 );
 const POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*\d[A-Z]{2}\b/;
-const UK_MARKER_RE =
-  /\b(uk|u\.k\.|united kingdom|great britain|gb|england|scotland|wales|northern ireland|britain)\b/i;
-const NON_UK_COUNTRY_RE =
-  /\b(usa|united states|canada|ireland|germany|france|spain|portugal|netherlands|poland|india|singapore|australia|brazil|mexico|emea|apac|americas)\b/i;
-const NON_UK_CODE_RE =
-  /\((?!GB\)|UK\))[A-Z]{2}\)|,\s*(AL|AK|AZ|CA|CO|CT|FL|GA|IL|MA|MD|MI|MN|NC|NJ|NY|OH|OR|PA|TX|VA|WA)\b/;
-
 function normaliseForMatch(s: string): string {
   return s.toLowerCase().replace(/[-–]/g, " ").replace(/\s+/g, " ");
 }
@@ -158,13 +151,4 @@ export function parseLocation(
   const city = placeMatch ? (CITY_DISPLAY[placeMatch] ?? titleCase(placeMatch)) : null;
   const region = placeMatch ? PLACES[placeMatch]! : regionMatch ? REGIONS[regionMatch]! : null;
   return { city, region, postcodeArea: postcode };
-}
-
-export function isUkLocation(raw: string | null | undefined, hints: string[] = []): boolean {
-  const text = [raw ?? "", ...hints].filter(Boolean).join(" ; ");
-  if (!text.trim()) return false;
-  if (UK_MARKER_RE.test(text)) return true;
-  if (NON_UK_COUNTRY_RE.test(text) || NON_UK_CODE_RE.test(text)) return false;
-  const lower = normaliseForMatch(text);
-  return PLACE_RE.test(lower) || REGION_RE.test(lower) || POSTCODE_RE.test(text.toUpperCase());
 }

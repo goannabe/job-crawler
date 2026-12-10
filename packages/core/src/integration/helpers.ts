@@ -10,7 +10,7 @@ export function db() {
 
 export async function resetDb(): Promise<void> {
   await db().$executeRaw`
-    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources RESTART IDENTITY CASCADE`;
+    TRUNCATE TABLE raw_jobs, jobs, crawl_runs, job_clusters, sources, crawl_settings RESTART IDENTITY CASCADE`;
 }
 
 export async function disconnect(): Promise<void> {
@@ -50,7 +50,7 @@ export const leverPayload = (over: Record<string, unknown> = {}) => ({
 
 export async function createSource(
   key: string,
-  type: "greenhouse" | "lever",
+  type: "greenhouse" | "lever" | "reed" | "jsonld",
   config: Record<string, unknown>,
 ) {
   return db().source.create({

@@ -28,7 +28,6 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 - **Crawls twice a week** (Mon and Thu, 06:00 UK time) through a Redis-backed job queue, politely: identified user agent, per-site rate limits, retries with backoff, robots.txt respected.
 - **Keeps every raw response**, so the cleaning rules can be improved and re-run over history without crawling again.
 - **REST API** (`/api/v1/*`) with input validation, pagination, consistent errors and rate limiting, used by the UI itself.
-- **Elasticsearch** search index beside Postgres for typo-tolerant, ranked search with filter counts, falling back to Postgres if it is down.
 - **Runs anywhere:** `docker compose up` locally; on a private k3s cluster in production with HTTPS, GitOps deploys and monitoring.
 
 ## Sources
@@ -48,7 +47,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 | Web + API | Next.js 16 (App Router), React, TypeScript, zod |
 | Background jobs | BullMQ + Redis |
 | Database | PostgreSQL 17 (pgvector image) + Prisma 7 with versioned migrations |
-| Search | Elasticsearch (planned) |
+| Search | Postgres (Elasticsearch is a future plan) |
 | Auth | Better Auth, Google OAuth, user/admin roles (planned) |
 | Payments | Stripe Checkout, Customer Portal, webhooks, test mode (planned) |
 | Testing | Jest: unit tests plus integration tests against a real Postgres |
@@ -71,7 +70,6 @@ flowchart LR
   end
 
   svc -->|Prisma| pg[(Postgres 17)]
-  svc -->|search| es[(Elasticsearch)]
   api -->|rate limit, enqueue| redis[(Redis)]
 
   redis -->|BullMQ jobs| worker[Worker · apps/worker<br/>fetch → process]
@@ -99,7 +97,7 @@ npm run setup                 # starts Postgres + Redis, applies migrations, see
 npm run dev                   # web on http://localhost:3000 + worker
 ```
 
-Crawling is **manual for now**: the worker doesn't crawl on a schedule or when it starts. Trigger a crawl from **Sources → Crawl now**, or with `npm run crawl -- --all`. Greenhouse and Lever need no keys, so you'll have jobs within seconds. Add a Reed key to `.env` to enable that source. To turn the schedule back on, set `ENABLE_SCHEDULER=true` (every `CRAWL_INTERVAL_MINUTES`). Crawls you queue while the worker is stopped run when it starts, unless they were queued more than 2 hours before it started: those are marked failed with "expired" so old requests don't fire unexpectedly.
+Crawling is **manual for now**: the schedule is off by default (`crawl_settings.schedule.enabled = false`) and the worker never crawls when it starts. Trigger a crawl from **Crawl settings → Crawl now**, with `POST /api/v1/crawl/run`, or with `npm run crawl -- --all`. Greenhouse and Lever need no keys, so you'll have jobs within seconds. Add a Reed key to `.env` to enable that source. To crawl on a schedule, turn it on in the same settings (cron, Europe/London); the running worker picks the change up without a restart. Crawls you queue while the worker is stopped run when it starts, unless they were queued more than 2 hours before it started: those are marked failed with "expired" so old requests don't fire unexpectedly.
 
 ### CLI
 
@@ -178,11 +176,14 @@ packages/core/            shared library (TypeScript source, no build step)
   src/generated/prisma/   generated client (git-ignored, built by `npm run db:generate`)
   src/integration/        integration tests (real Postgres)
   src/pipeline.ts         fetch → raw → process → jobs/clusters
-  src/queries.ts          search (raw SQL) + admin/read queries (Prisma Client)
+  src/services/           business logic shared by pages and the REST API (jobs, stats, runs, crawl settings, manual crawl)
+  src/schedule.ts         keeps the BullMQ job scheduler in sync with crawl_settings
   src/queue.ts            BullMQ queues + Redis connection
   src/http.ts             polite fetch (rate limit, retries, robots.txt)
 apps/worker/              BullMQ workers, scheduler, seed + crawl CLIs
 apps/web/                 Next.js App Router UI
+  app/api/v1/             REST endpoints (thin route handlers over the services)
+  lib/api/                zod parsing, error format, rate limiting, admin guard, OpenAPI
 docker-compose.yml        Postgres (pgvector) + Redis for local dev
 ```
 
@@ -201,11 +202,67 @@ The schema lives in `packages/core/prisma/schema.prisma` (Prisma 7.10, `prisma-c
 
 ### Why search is still raw SQL
 
-`searchJobs` in `packages/core/src/queries.ts` uses `$queryRaw` with tagged templates (every value is a bound parameter). Prisma's query API can't express it: it needs `DISTINCT ON (cluster_id)` with a custom `ORDER BY` (longest description first) to pick one representative per cluster, a `json_agg` sub-select for the listings, and `count(*) OVER()` for the total in the same round trip. The other raw spots are the same kind of thing: the cluster upsert (`INSERT … ON CONFLICT … RETURNING id`, which must return the row under concurrent workers) and the reprocess query (`DISTINCT ON (source_id, source_job_id)`). Everything else uses the Prisma Client API.
+`searchJobs` in `packages/core/src/services/jobs.ts` uses `$queryRaw` with tagged templates (every value is a bound parameter). Prisma's query API can't express it: it needs `DISTINCT ON (cluster_id)` with a custom `ORDER BY` (longest description first) to pick one representative per cluster, a `json_agg` sub-select for the listings, and `count(*) OVER()` for the total in the same round trip. The other raw spots are the same kind of thing: the cluster upsert (`INSERT … ON CONFLICT … RETURNING id`, which must return the row under concurrent workers) and the reprocess query (`DISTINCT ON (source_id, source_job_id)`). Everything else uses the Prisma Client API.
 
 ### Integration tests
 
 `npm run test:integration` creates the `ujc_test` database on the same Postgres if it is missing, runs `prisma migrate deploy` on it, and truncates the tables before each test. It refuses to run against any database whose name doesn't end in `_test`. Set `TEST_DATABASE_URL` to use another server. `npm test` stays unit-only.
+
+## REST API
+
+All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:3000/api/docs** (Scalar, loaded from a CDN), generated from the same zod schemas that validate requests: `GET /api/v1/openapi.json`.
+
+| Method | Path | Auth | What it does |
+|---|---|---|---|
+| GET | `/api/v1/jobs` | none | Search, one row per de-duplicated job. Query: `q`, `location`, `remote` (onsite/hybrid/remote), `employmentType`, `source` (reed/greenhouse/lever/jsonld), `salaryMin` (annual GBP), `postedWithinDays`, `sort` (newest/salary), `page`, `pageSize` |
+| GET | `/api/v1/jobs/{clusterId}` | none | One job with every source it was found on. `404` if unknown |
+| GET | `/api/v1/stats` | none | Counts of jobs, clusters, merged duplicates, sources |
+| GET | `/api/v1/crawl/settings` | admin | Search filter, per-run limit, schedule, provider switches |
+| PATCH | `/api/v1/crawl/settings` | admin | Partial update. Saving the schedule upserts or removes the BullMQ job scheduler. The response carries `scheduleSync: "ok" \| "pending"`; `pending` means the row saved but Redis could not be reached |
+| POST | `/api/v1/crawl/run` | admin | Crawl now across every enabled provider. `202` with run ids and `skipped` (providers at their daily limit), `409` if a crawl is already queued or running or if every enabled provider is at its daily limit (`daily_limit_reached`) |
+| GET | `/api/v1/crawl/runs` | admin | Runs, newest first. Query: `status`, `page`, `pageSize` |
+| GET | `/api/health` | none | DB check |
+
+Conventions:
+
+- `GET /api/v1/jobs` returns `listingCount` and `sources: [{ type, name, count }]` for each job instead of every listing (a job merged from 54 postings would otherwise bloat the page). `GET /api/v1/jobs/{clusterId}` returns every listing. This replaced an earlier `listings` array before the first release.
+- Lists return `{ "data": [...], "page": 1, "pageSize": 20, "total": 734 }`. `pageSize` is capped at 100 (the web UI offers 20, 50 and 100).
+- Errors always look like `{ "error": { "code": "invalid_input", "message": "...", "details": [...] } }`. `400` invalid input, `401` missing or wrong admin token, `403` admin API not configured, `404`, `409`, `429`, `500` (generic message, details only in the server log).
+- Rate limits (Redis, per IP, fixed one-minute window): 60 requests for reads, 10 for admin writes (`PATCH` settings, `POST` run). Every response has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (epoch seconds). Over the limit you get `429` with `Retry-After`. If Redis is down the limiter fails open and logs it.
+- Admin endpoints need `Authorization: Bearer $ADMIN_API_TOKEN`. If `ADMIN_API_TOKEN` is not set in the server's environment they refuse every request with `403`, so they are never open by accident. This token is temporary: M3 replaces it with the `admin` role.
+
+```bash
+curl 'http://localhost:3000/api/v1/jobs?q=engineer&remote=hybrid&pageSize=5'
+
+export TOKEN=...   # same value as ADMIN_API_TOKEN in .env
+curl -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/crawl/settings
+curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"search":{"location":"London","distanceMiles":20},"schedule":{"enabled":true,"cron":"0 6 * * 1,4"}}' \
+  http://localhost:3000/api/v1/crawl/settings
+curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/crawl/run
+```
+
+Crawl settings live in one row of `crawl_settings`. The search filter (keywords, location, distance, posted within N days) applies to Reed; Greenhouse, Lever and JSON-LD crawl their fixed company boards and are only switched on or off with the provider flags. Every provider also has a **max jobs per day** (`limits.dailyMaxPerProvider`, default Reed 200, Greenhouse 500, Lever 500, JSON-LD 200, at most 1000). The limit is shared by all of a provider's boards and counts what its runs fetched since 00:00 Europe/London. A run's `fetched` is the number of unique accepted postings it stored: postings that pass the adapter's `toDraft` and the UK-only policy, deduplicated by source job id across the whole run (rejected ones neither count nor get stored). Before storing each batch, the run claims allowance in a short transaction under a per-provider Postgres advisory lock (limit minus `fetched` of all that provider's runs today), so parallel boards share the allowance batch by batch and never exceed it, and a second crawl the same day only gets the remainder. A run that starts with nothing left finishes at once without calling the source. `GET /api/v1/crawl/settings` returns read-only `usage` per provider (`usedToday`, `limit`, `remaining`, `resetsAt`). `POST /api/v1/crawl/run` leaves exhausted providers out and lists them in `skipped`; when every enabled provider is exhausted it returns `409 daily_limit_reached`. Runs cut short by the limit have `limitReached: true` in `GET /api/v1/crawl/runs`. The schedule is a 5-field cron in Europe/London, one fixed minute (so at most hourly), default `0 6 * * 1,4`, off by default. The **Crawl settings** page is a client of these endpoints: it asks for the admin token once and keeps it in `sessionStorage` for the tab.
+
+### UK-only
+
+The app stores UK-based jobs only (England, Scotland, Wales and Northern Ireland). This is fixed in code (`APP_CONFIG.crawl.country = "GB"`) and applies to every source through one policy in `packages/core/src/normalize/uk-policy.ts`, run in the pipeline after an adapter turns a payload into a draft and before anything is stored:
+
+- Any UK signal accepts the job: a UK marker (UK, GB, England, Scotland, Wales, Northern Ireland), a UK postcode with or without the space, a known UK town, region or county, or a source country of GB. Explicit non-UK signals (country names or codes, US states, major non-UK cities, Europe, EMEA, EU, Worldwide, Global) reject it unless a UK marker or postcode is also present.
+- Locations with neither signal are decided per source: Reed is a UK job board, so unknown locations are kept; Greenhouse, Lever and career pages are international, so unknown locations are dropped.
+- The crawl settings `search.location` must be blank (the whole UK) or a UK place; a clearly non-UK value is rejected with `400`. Reed gets no `locationName` when it is blank.
+- `npm run crawl -- --reprocess [source-key]` re-applies the policy to stored raw data and removes jobs that no longer qualify, then deletes empty clusters. Add `--dry-run` to print, per source, how many jobs would be removed and some examples, without changing anything.
+
+### Global settings
+
+Two kinds of settings, kept apart on purpose:
+
+| Where | What | Who changes it |
+|---|---|---|
+| `packages/core/src/config.ts` (`APP_CONFIG`, deeply frozen) | the country (GB), page size options (20/50/100), default and maximum page size (100), the ceiling for each provider's daily limit (1000), schedule timezone (Europe/London), the stale-run window (2 h), rate limits (60 reads, 10 admin writes per minute), HTTP timeout and retries for crawling | a developer: edit the file, then deploy |
+| `crawl_settings` table (admin API and the Crawl settings page) | search filter, max jobs per day per provider, schedule, provider switches | an admin, at runtime |
+
+The admin API cannot change anything in `config.ts`. It only validates against it: a daily limit above the ceiling is rejected with `400` naming the limit and the provider, and `GET /api/v1/crawl/settings` returns the read-only value as `fixed.dailyMaxPerProviderCeiling` so the form can show the maximum.
 
 ## Adding a source
 
@@ -224,9 +281,9 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | Milestone | What it adds | Status |
 |---|---|---|
 | **M0** Foundations | monorepo, adapters, normalisation, dedupe, search UI, CLI; ESLint, Prettier, Jest, GitHub Actions CI | ✅ done |
-| **M1** Prisma | Drizzle → Prisma 7, versioned migrations, integration tests against real Postgres in CI | 🚧 in review |
-| **M2** REST API | service layer, `/api/v1/*` endpoints, zod validation, Redis rate limiting, pagination | ⬜ |
-| **M2b** Elasticsearch | search index beside Postgres, typo tolerance, facet counts, `reindex` command | ⬜ |
+| **M1** Prisma | Drizzle → Prisma 7, versioned migrations, integration tests against real Postgres in CI | ✅ done |
+| **M2** REST API | service layer, `/api/v1/*` endpoints, zod validation, Redis rate limiting, pagination, OpenAPI docs | 🚧 in review |
+| **M2b** Elasticsearch | future plan: search index beside Postgres, typo tolerance, facet counts | 💤 |
 | **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | ⬜ |
 | **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | ⬜ |
 | **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, LinkedIn via Apify with a monthly credit guard | ⬜ |

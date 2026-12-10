@@ -1,4 +1,5 @@
 import robotsParser from "robots-parser";
+import { APP_CONFIG } from "./config";
 
 type Robot = ReturnType<typeof robotsParser>;
 
@@ -71,7 +72,7 @@ export class PoliteHttp {
       await this.throttle(new URL(origin).host);
       const res = await fetch(robotsUrl, {
         headers: { "user-agent": this.opts.userAgent },
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? APP_CONFIG.http.timeoutMs),
       });
       if (!res.ok) return null;
       return robotsParser(robotsUrl, await res.text());
@@ -94,14 +95,14 @@ export class PoliteHttp {
     if (init.checkRobots && !(await this.isAllowed(url))) throw new RobotsDisallowedError(url);
 
     const host = new URL(url).host;
-    const maxRetries = this.opts.maxRetries ?? 3;
+    const maxRetries = this.opts.maxRetries ?? APP_CONFIG.http.maxRetries;
     for (let attempt = 0; ; attempt++) {
       await this.throttle(host);
       let res: Response;
       try {
         res = await fetch(url, {
           headers: { "user-agent": this.opts.userAgent, accept: init.accept, ...init.headers },
-          signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20_000),
+          signal: AbortSignal.timeout(this.opts.timeoutMs ?? APP_CONFIG.http.timeoutMs),
           redirect: "follow",
         });
       } catch (err) {
@@ -125,5 +126,7 @@ export class PoliteHttp {
 }
 
 function backoff(attempt: number): number {
-  return Math.min(30_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 250);
+  return (
+    Math.min(APP_CONFIG.http.maxBackoffMs, 1000 * 2 ** attempt) + Math.floor(Math.random() * 250)
+  );
 }

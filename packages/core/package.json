@@ -9,7 +9,12 @@
     "./queue": "./src/queue.ts",
     "./adapters": "./src/adapters/index.ts",
     "./pipeline": "./src/pipeline.ts",
-    "./queries": "./src/queries.ts",
+    "./services": "./src/services/index.ts",
+    "./config": "./src/config.ts",
+    "./errors": "./src/errors.ts",
+    "./types": "./src/types.ts",
+    "./schedule": "./src/schedule.ts",
+    "./cron": "./src/cron.ts",
     "./seed": "./src/seed.ts",
     "./env": "./src/env.ts"
   },
@@ -25,6 +30,7 @@
     "@prisma/client": "7.10.1",
     "bullmq": "^5.81.5",
     "cheerio": "^1.2.0",
+    "cron-parser": "4.9.0",
     "dotenv": "^18.0.10",
     "robots-parser": "^3.0.1",
     "zod": "^4.6.7"

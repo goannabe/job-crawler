@@ -3,7 +3,14 @@ import { env } from "../env";
 import { PrismaClient } from "../generated/prisma/client";
 
 export { Prisma, PrismaClient } from "../generated/prisma/client";
-export type { CrawlRun, Job, JobCluster, RawJob, Source } from "../generated/prisma/client";
+export type {
+  CrawlRun,
+  CrawlSettings,
+  Job,
+  JobCluster,
+  RawJob,
+  Source,
+} from "../generated/prisma/client";
 
 const g = globalThis as unknown as { __ujcPrisma?: PrismaClient };
 

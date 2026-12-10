@@ -13,7 +13,7 @@ export const SEED_SOURCES: SeedSource[] = [
     key: "reed-software",
     name: "Reed – software engineer",
     type: "reed",
-    config: { keywords: "software engineer", maxResults: 500 },
+    config: {},
     enabled: true,
   },
 

@@ -1,16 +1,21 @@
 import { describe, expect, it } from "@jest/globals";
 import { parseEnv } from "./env";
 
-describe("ENABLE_SCHEDULER", () => {
-  it("is off when unset", () => {
-    expect(parseEnv({}).ENABLE_SCHEDULER).toBe(false);
+describe("ADMIN_API_TOKEN", () => {
+  it("is undefined when unset or blank", () => {
+    expect(parseEnv({}).ADMIN_API_TOKEN).toBeUndefined();
+    expect(parseEnv({ ADMIN_API_TOKEN: "  " }).ADMIN_API_TOKEN).toBeUndefined();
   });
 
-  it.each(["true", "TRUE", "True"])("is on for %s", (v) => {
-    expect(parseEnv({ ENABLE_SCHEDULER: v }).ENABLE_SCHEDULER).toBe(true);
+  it("is trimmed when set", () => {
+    expect(parseEnv({ ADMIN_API_TOKEN: " secret-token " }).ADMIN_API_TOKEN).toBe("secret-token");
   });
+});
 
-  it.each(["false", "", "1", "yes", "on"])("is off for %j", (v) => {
-    expect(parseEnv({ ENABLE_SCHEDULER: v }).ENABLE_SCHEDULER).toBe(false);
+describe("removed scheduler variables", () => {
+  it("are no longer part of the parsed env", () => {
+    const parsed = parseEnv({ ENABLE_SCHEDULER: "true", CRAWL_INTERVAL_MINUTES: "5" });
+    expect(parsed).not.toHaveProperty("ENABLE_SCHEDULER");
+    expect(parsed).not.toHaveProperty("CRAWL_INTERVAL_MINUTES");
   });
 });

@@ -12,16 +12,12 @@ const schema = z.object({
 
   REED_API_KEY: optionalSecret,
   APIFY_TOKEN: optionalSecret,
+  ADMIN_API_TOKEN: optionalSecret,
 
   CRAWLER_USER_AGENT: z
     .string()
     .default("UKJobCrawler/0.1 (+https://github.com/your-username/uk-job-crawler)"),
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(1000),
-  CRAWL_INTERVAL_MINUTES: z.coerce.number().int().positive().default(360),
-  ENABLE_SCHEDULER: z
-    .string()
-    .default("false")
-    .transform((v) => v.toLowerCase() === "true"),
   JOB_FRESHNESS_DAYS: z.coerce.number().int().positive().default(30),
 });
 
@@ -31,6 +27,10 @@ let cached: Env | undefined;
 
 export function parseEnv(raw: Record<string, string | undefined>): Env {
   return schema.parse(raw);
+}
+
+export function resetEnvCache(): void {
+  cached = undefined;
 }
 
 export function env(): Env {

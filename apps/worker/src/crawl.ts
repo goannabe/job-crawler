@@ -7,9 +7,22 @@ import {
   runFetch,
 } from "@ujc/core/pipeline";
 import { closeQueues } from "@ujc/core/queue";
+import { getCrawlSettings } from "@ujc/core/services";
 
 const args = process.argv.slice(2);
 const flag = (f: string) => args.includes(f);
+const KNOWN_FLAGS = ["--list", "--all", "--reprocess", "--dry-run", "--inline", "--fresh-only"];
+const USAGE =
+  "Usage: npm run crawl -- [--list | --all [--fresh-only N] | <source-key> [--inline] | --reprocess [source-key] [--dry-run]]";
+const unknownFlags = args.filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
+if (unknownFlags.length > 0 || (flag("--dry-run") && !flag("--reprocess"))) {
+  console.error(
+    unknownFlags.length > 0
+      ? `Unknown option: ${unknownFlags.join(", ")}\n${USAGE}`
+      : `--dry-run only works with --reprocess\n${USAGE}`,
+  );
+  process.exit(1);
+}
 const key = args.find((a) => !a.startsWith("--"));
 const db = getDb();
 
@@ -21,19 +34,37 @@ async function findSource(k: string) {
 
 try {
   if (flag("--list")) {
+    const { providers } = await getCrawlSettings();
     const all = await db.source.findMany({ orderBy: [{ type: "asc" }, { key: "asc" }] });
     console.table(
       all.map((s) => ({
         key: s.key,
         type: s.type,
-        enabled: s.enabled,
+        providerOn: providers[s.type],
         lastCrawledAt: s.lastCrawledAt?.toISOString() ?? "-",
       })),
     );
   } else if (flag("--reprocess")) {
     const s = key ? await findSource(key) : undefined;
-    const res = await reprocessStored(s?.id);
-    console.log(`Reprocessed: ${res.processed} jobs upserted, ${res.skipped} skipped.`);
+    const dryRun = flag("--dry-run");
+    const res = await reprocessStored(s?.id, undefined, { dryRun });
+    if (dryRun) {
+      const total = res.removed.reduce((n, r) => n + r.wouldRemove, 0);
+      console.log(
+        `Dry run: ${res.processed} stored postings would be kept, ${total} stored job(s) would be removed. Nothing was changed.`,
+      );
+      for (const r of res.removed) {
+        console.log(`\n${r.sourceKey}: ${r.wouldRemove} would be removed`);
+        for (const e of r.examples)
+          console.log(
+            `  - ${e.title ?? "(no title)"} | ${e.location ?? "(no location)"} | ${e.reason}`,
+          );
+      }
+    } else {
+      console.log(
+        `Reprocessed: ${res.processed} jobs upserted, ${res.skipped} skipped, ${res.emptyClustersRemoved} empty cluster(s) removed.`,
+      );
+    }
   } else if (flag("--all")) {
     const freshIdx = args.indexOf("--fresh-only");
     const skipMins = freshIdx >= 0 ? Number(args[freshIdx + 1] ?? 60) : 0;
@@ -64,9 +95,7 @@ try {
         : `Queued run ${runId} for ${key}. Watch it on /runs.`,
     );
   } else {
-    console.log(
-      "Usage: npm run crawl -- [--list | --all | <source-key> [--inline] | --reprocess [source-key]]",
-    );
+    console.log(USAGE);
   }
 } catch (err) {
   console.error((err as Error).message);

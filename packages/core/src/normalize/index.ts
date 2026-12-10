@@ -8,6 +8,7 @@ export * from "./fields";
 export * from "./location";
 export * from "./salary";
 export * from "./text";
+export * from "./uk-policy";
 
 const MAX_DESCRIPTION = 20_000;
 

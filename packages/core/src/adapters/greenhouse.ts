@@ -1,12 +1,10 @@
 import { z } from "zod";
 import { decodeEntities } from "../normalize/text";
-import { isUkLocation } from "../normalize/location";
 import { chunk, type SourceAdapter } from "./types";
 
 const configSchema = z.object({
   boardToken: z.string().min(1),
   companyName: z.string().optional(),
-  ukOnly: z.boolean().default(true),
 });
 type Config = z.infer<typeof configSchema>;
 
@@ -28,8 +26,9 @@ export const greenhouseAdapter: SourceAdapter<Config> = {
   label: "Greenhouse job board",
   description: "Public JSON job board used by many companies. No key needed.",
   requiredEnv: [],
+  ukBoard: false,
   configSchema,
-  exampleConfig: { boardToken: "monzo", companyName: "Monzo", ukOnly: true },
+  exampleConfig: { boardToken: "monzo", companyName: "Monzo" },
 
   async *crawl(config, { http, log }) {
     const data = await http.getJson<{ jobs: GreenhouseJob[] }>(
@@ -45,8 +44,6 @@ export const greenhouseAdapter: SourceAdapter<Config> = {
     const j = payload as GreenhouseJob;
     const location = j.location?.name ?? null;
     const offices = (j.offices ?? []).map((o) => o.name).filter((n): n is string => !!n);
-    if (config.ukOnly && !(location ? isUkLocation(location) : isUkLocation(null, offices)))
-      return null;
     return {
       sourceJobId: String(j.id),
       url: j.absolute_url,

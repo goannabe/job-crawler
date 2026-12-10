@@ -19,6 +19,9 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: optionalSecret,
   ADMIN_EMAILS: z.string().default(""),
 
+  STRIPE_SECRET_KEY: optionalSecret,
+  STRIPE_WEBHOOK_SECRET: optionalSecret,
+
   CRAWLER_USER_AGENT: z
     .string()
     .default("UKJobCrawler/0.1 (+https://github.com/your-username/uk-job-crawler)"),

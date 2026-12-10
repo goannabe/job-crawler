@@ -13,6 +13,7 @@ export interface RateLimitStore {
 export const RATE_LIMITS = {
   read: { limit: APP_CONFIG.rateLimit.read, windowMs: APP_CONFIG.rateLimit.windowMs },
   write: { limit: APP_CONFIG.rateLimit.adminWrite, windowMs: APP_CONFIG.rateLimit.windowMs },
+  webhook: { limit: APP_CONFIG.rateLimit.webhook, windowMs: APP_CONFIG.rateLimit.windowMs },
   userWrite: { limit: APP_CONFIG.rateLimit.userWrite, windowMs: APP_CONFIG.rateLimit.windowMs },
 } as const;
 

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { Badge } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
 export interface MenuUser {
@@ -11,6 +12,7 @@ export interface MenuUser {
   email: string;
   image: string | null;
   role: "user" | "admin";
+  supporter: boolean;
 }
 
 function initials(name: string, email: string) {
@@ -66,10 +68,15 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={`Account menu for ${user.name}`}
+        aria-label={`Account menu for ${user.name}${user.supporter ? " (supporter)" : ""}`}
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-full focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:outline-none"
       >
+        {user.supporter && (
+          <span className="hidden sm:inline-flex">
+            <Badge tone="violet">Supporter</Badge>
+          </span>
+        )}
         {user.image ? (
           <Image
             src={user.image}
@@ -95,6 +102,11 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
           <div className="px-3 py-2">
             <p className="truncate text-sm font-medium text-gray-900">{user.name}</p>
             <p className="truncate text-xs text-gray-500">{user.email}</p>
+            {user.supporter && (
+              <div className="mt-1">
+                <Badge tone="violet">Supporter</Badge>
+              </div>
+            )}
           </div>
           <Link
             role="menuitem"
@@ -103,6 +115,14 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
             onClick={() => setOpen(false)}
           >
             Saved jobs
+          </Link>
+          <Link
+            role="menuitem"
+            href="/account/billing"
+            className={item}
+            onClick={() => setOpen(false)}
+          >
+            Billing
           </Link>
           {user.role === "admin" && (
             <Link role="menuitem" href="/sources" className={item} onClick={() => setOpen(false)}>

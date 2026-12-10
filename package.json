@@ -32,7 +32,8 @@
     "test": "jest",
     "test:integration": "jest -c jest.integration.config.mjs --runInBand",
     "build": "npm run build -w @ujc/web",
-    "smoke": "tsx scripts/smoke.mts"
+    "smoke": "tsx scripts/smoke.mts",
+    "stripe:setup": "tsx packages/core/src/cli/stripe-setup.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

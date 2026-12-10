@@ -26,3 +26,21 @@ export class BadRequestError extends Error {
     this.code = code;
   }
 }
+
+export class ServiceUnavailableError extends Error {
+  readonly code: string;
+  constructor(message: string, code = "service_unavailable") {
+    super(message);
+    this.name = "ServiceUnavailableError";
+    this.code = code;
+  }
+}
+
+export class UpstreamError extends Error {
+  readonly code: string;
+  constructor(message: string, code = "upstream_error") {
+    super(message);
+    this.name = "UpstreamError";
+    this.code = code;
+  }
+}

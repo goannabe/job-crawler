@@ -13,6 +13,7 @@ const PUBLIC_ROUTES = [
   "/api/v1/jobs/[clusterId]",
   "/api/v1/openapi.json",
   "/api/v1/stats",
+  "/api/v1/webhooks/stripe",
 ];
 const PUBLIC_PAGES = ["/", "/403", "/jobs/[clusterId]", "/sign-in"];
 
@@ -44,6 +45,10 @@ function coveredBy(patterns: string[], url: string): boolean {
     const base = p.replace(/\/:path\*$/, "");
     return url === base || url.startsWith(`${base}/`);
   });
+}
+
+async function coveredByAny(url: string): Promise<boolean> {
+  return coveredBy(await matcherPatterns(), url);
 }
 
 const handlers = (source: string) =>
@@ -95,6 +100,16 @@ describe("every guarded route is covered by the proxy and by an in-route check",
       expect(requiredRole(p.url)).toBeNull();
   });
 
+  it("exempts only the Stripe webhook from the cross-site check, and it verifies a signature", async () => {
+    const exempt = routes.filter((r) => /csrf:\s*false/.test(r.source)).map((r) => r.route);
+    expect(exempt).toEqual(["/api/v1/webhooks/stripe"]);
+    const webhook = routes.find((r) => r.route === "/api/v1/webhooks/stripe")!;
+    expect(webhook.source).toContain("readTextLimited");
+    expect(webhook.source).toContain("stripe-signature");
+    expect(requiredRole(webhook.url)).toBeNull();
+    await expect(coveredByAny(webhook.url)).resolves.toBe(false);
+  });
+
   it("includes the admin and account routes we know about", () => {
     const names = [...routes, ...pages].map((e) => e.route);
     expect(names).toEqual(
@@ -105,9 +120,13 @@ describe("every guarded route is covered by the proxy and by an in-route check",
         "/api/v1/me",
         "/api/v1/me/saved-jobs",
         "/api/v1/me/saved-jobs/[id]",
+        "/api/v1/me/billing",
+        "/api/v1/billing/checkout",
+        "/api/v1/billing/portal",
         "/sources",
         "/runs",
         "/account/saved",
+        "/account/billing",
       ]),
     );
   });

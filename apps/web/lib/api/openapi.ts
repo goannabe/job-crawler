@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  billingCheckoutSchema,
+  billingQuerySchema,
+  billingOverviewSchema,
+  billingUrlSchema,
   crawlRunStartedSchema,
   crawlSettingsPatchSchema,
   crawlSettingsViewSchema,
@@ -17,6 +21,7 @@ import {
   savedJobSchema,
   savedJobsQuerySchema,
   statsSchema,
+  stripeWebhookAckSchema,
 } from "./schemas";
 
 type JsonSchema = Record<string, unknown>;
@@ -65,6 +70,12 @@ const forbidden = errorResponse("Signed in, but the admin role is required");
 const crossSite = errorResponse("Cross-site request refused (Origin or Sec-Fetch-Site mismatch)");
 const adminSecurity = [{ sessionCookie: [] }];
 const userSecurity = [{ sessionCookie: [] }];
+const notConfigured = errorResponse(
+  "Payments are not configured (billing_not_configured): no test-mode STRIPE_SECRET_KEY, or the Stripe prices are missing",
+);
+const providerError = errorResponse(
+  "Stripe rejected or failed the request (billing_provider_error)",
+);
 const savedJobId = {
   name: "id",
   in: "path",
@@ -79,10 +90,16 @@ export function buildOpenApiDocument(): JsonSchema {
       title: "UK Job Crawler API",
       version: "1.0.0",
       description:
-        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings. Sign in with Google at /sign-in: the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, saved-job writes to 60. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
+        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings. Sign in with Google at /sign-in: the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
     },
     servers: [{ url: "/" }],
-    tags: [{ name: "Jobs" }, { name: "Stats" }, { name: "Account" }, { name: "Crawl (admin)" }],
+    tags: [
+      { name: "Jobs" },
+      { name: "Stats" },
+      { name: "Account" },
+      { name: "Billing" },
+      { name: "Crawl (admin)" },
+    ],
     paths: {
       "/api/v1/jobs": {
         get: {
@@ -130,8 +147,7 @@ export function buildOpenApiDocument(): JsonSchema {
         get: {
           tags: ["Account"],
           summary: "The signed-in user",
-          description:
-            "Supporter status is not part of the response yet (it arrives with payments in M4).",
+          description: "Supporter status and payments are on GET /api/v1/me/billing.",
           security: userSecurity,
           responses: {
             "200": { description: "The current user", content: jsonContent(ref("Me")) },
@@ -204,6 +220,88 @@ export function buildOpenApiDocument(): JsonSchema {
             "403": crossSite,
             "404": errorResponse("No such saved job for this user"),
             "429": rateLimited,
+          },
+        },
+      },
+      "/api/v1/me/billing": {
+        get: {
+          tags: ["Billing"],
+          summary: "Your subscription status and payment history (newest first)",
+          description:
+            "Reads the local database only, so it works even when Stripe is not configured. Nothing in the app is locked behind payment.",
+          security: userSecurity,
+          parameters: queryParameters(billingQuerySchema),
+          responses: {
+            "200": {
+              description: "Billing overview",
+              content: jsonContent(ref("BillingOverview")),
+            },
+            "400": errorResponse("checkout_session is not a cs_test_ session id"),
+            "401": unauthorized,
+            "429": rateLimited,
+          },
+        },
+      },
+      "/api/v1/billing/checkout": {
+        post: {
+          tags: ["Billing"],
+          summary: "Start a Stripe Checkout (test mode) for the subscription or a one-off payment",
+          description:
+            "Returns a Stripe-hosted URL to redirect the browser to. Success and cancel URLs always point back to the app's own billing page. Use the test card 4242 4242 4242 4242.",
+          security: userSecurity,
+          requestBody: { required: true, content: jsonContent(ref("BillingCheckout")) },
+          responses: {
+            "200": { description: "Checkout URL", content: jsonContent(ref("BillingUrl")) },
+            "400": errorResponse("Invalid body"),
+            "401": unauthorized,
+            "403": crossSite,
+            "409": errorResponse(
+              "Already subscribed (already_subscribed): manage the subscription in the portal instead",
+            ),
+            "429": rateLimited,
+            "502": providerError,
+            "503": notConfigured,
+          },
+        },
+      },
+      "/api/v1/billing/portal": {
+        post: {
+          tags: ["Billing"],
+          summary: "Open the Stripe Customer Portal to cancel, update the card or see invoices",
+          security: userSecurity,
+          responses: {
+            "200": { description: "Portal URL", content: jsonContent(ref("BillingUrl")) },
+            "401": unauthorized,
+            "403": crossSite,
+            "409": errorResponse(
+              "The account has never paid, so there is no Stripe customer (no_customer)",
+            ),
+            "429": rateLimited,
+            "502": providerError,
+            "503": notConfigured,
+          },
+        },
+      },
+      "/api/v1/webhooks/stripe": {
+        post: {
+          tags: ["Billing"],
+          summary: "Stripe webhook receiver (called by Stripe, not by browsers)",
+          description:
+            "Public and not covered by the cookie or cross-site checks. The request is authenticated by verifying the Stripe-Signature header over the raw body against STRIPE_WEBHOOK_SECRET. Each event id is processed once: the id is stored in the same database transaction as the changes, so a replay returns 200 with duplicate true and changes nothing, and a failed handler returns 500 so Stripe retries. Handled: checkout.session.completed, customer.subscription.created/updated/deleted, invoice.paid, invoice.payment_failed. Other event types are recorded and acknowledged.",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { type: "object" } } },
+          },
+          responses: {
+            "200": {
+              description: "Event accepted (or already processed)",
+              content: jsonContent(ref("StripeWebhookAck")),
+            },
+            "400": errorResponse("Missing or invalid signature"),
+            "413": errorResponse("Body larger than 1 MB (payload_too_large)"),
+            "429": rateLimited,
+            "500": errorResponse("A handler failed; nothing was recorded and Stripe will retry"),
+            "503": notConfigured,
           },
         },
       },
@@ -296,6 +394,10 @@ export function buildOpenApiDocument(): JsonSchema {
         SavedJobPage: toJson(savedJobPageSchema),
         SavedJobCreate: toJson(savedJobCreateSchema, "input"),
         SavedJobPatch: toJson(savedJobPatchSchema, "input"),
+        BillingCheckout: toJson(billingCheckoutSchema, "input"),
+        BillingUrl: toJson(billingUrlSchema),
+        BillingOverview: toJson(billingOverviewSchema),
+        StripeWebhookAck: toJson(stripeWebhookAckSchema),
         CrawlSettings: toJson(crawlSettingsViewSchema),
         CrawlSettingsUpdated: toJson(crawlSettingsUpdatedSchema),
         CrawlSettingsPatch: toJson(crawlSettingsPatchSchema, "input"),

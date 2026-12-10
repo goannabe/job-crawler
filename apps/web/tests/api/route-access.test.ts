@@ -9,7 +9,11 @@ describe("requiredRole", () => {
     ["/api/v1/crawl/settings", "admin"],
     ["/api/v1/crawl/run", "admin"],
     ["/account/saved", "user"],
+    ["/account/billing", "user"],
     ["/api/v1/me", "user"],
+    ["/api/v1/me/billing", "user"],
+    ["/api/v1/billing/checkout", "user"],
+    ["/api/v1/billing/portal", "user"],
     ["/api/v1/me/saved-jobs/3", "user"],
   ])("%s needs %s", (path, role) => {
     expect(requiredRole(path)).toBe(role);
@@ -24,6 +28,8 @@ describe("requiredRole", () => {
     "/api/auth/get-session",
     "/sourcesx",
     "/api/v1/menu",
+    "/api/v1/webhooks/stripe",
+    "/api/v1/billingx",
   ])("%s is public", (path) => {
     expect(requiredRole(path)).toBeNull();
   });

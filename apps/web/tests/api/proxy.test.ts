@@ -19,7 +19,7 @@ const call = (path: string) => proxy.proxy(new NextRequest(`http://localhost:300
 describe("proxy.ts", () => {
   it("redirects a signed-out visitor from admin and account pages to sign-in", async () => {
     state.user = null;
-    for (const path of ["/sources", "/runs", "/account/saved"]) {
+    for (const path of ["/sources", "/runs", "/account/saved", "/account/billing"]) {
       const res = await call(path);
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toBe(
@@ -30,7 +30,14 @@ describe("proxy.ts", () => {
 
   it("returns 401 JSON for signed-out API calls", async () => {
     state.user = null;
-    for (const path of ["/api/v1/crawl/settings", "/api/v1/me", "/api/v1/me/saved-jobs"]) {
+    for (const path of [
+      "/api/v1/crawl/settings",
+      "/api/v1/me",
+      "/api/v1/me/saved-jobs",
+      "/api/v1/me/billing",
+      "/api/v1/billing/checkout",
+      "/api/v1/billing/portal",
+    ]) {
       const res = await call(path);
       expect(res.status).toBe(401);
       expect((await res.json()).error.code).toBe("unauthorized");
@@ -56,7 +63,7 @@ describe("proxy.ts", () => {
 
   it("does not touch public routes, even when signed out", async () => {
     state.user = null;
-    for (const path of ["/", "/jobs/3", "/sign-in", "/api/v1/jobs"]) {
+    for (const path of ["/", "/jobs/3", "/sign-in", "/api/v1/jobs", "/api/v1/webhooks/stripe"]) {
       expect((await call(path)).headers.get("x-middleware-next")).toBe("1");
     }
   });
@@ -69,7 +76,9 @@ describe("proxy.ts", () => {
         "/account/:path*",
         "/api/v1/crawl/:path*",
         "/api/v1/me/:path*",
+        "/api/v1/billing/:path*",
       ]),
     );
+    expect(proxy.config.matcher.some((m: string) => m.includes("webhooks"))).toBe(false);
   });
 });

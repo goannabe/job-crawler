@@ -1,5 +1,4 @@
 import type { SourceType } from "../types";
-import { adzunaAdapter } from "./adzuna";
 import { greenhouseAdapter } from "./greenhouse";
 import { jsonLdAdapter } from "./jsonld";
 import { leverAdapter } from "./lever";
@@ -9,10 +8,8 @@ import type { SourceAdapter } from "./types";
 export * from "./types";
 export { extractJobPostings } from "./jsonld";
 
-/** Registry: source type -> adapter. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry mixes adapters with different config types
 export const adapters: Record<SourceType, SourceAdapter<any>> = {
-  adzuna: adzunaAdapter,
   reed: reedAdapter,
   greenhouse: greenhouseAdapter,
   lever: leverAdapter,
@@ -26,7 +23,6 @@ export function getAdapter(type: SourceType): SourceAdapter<any> {
   return adapter;
 }
 
-/** Serializable adapter info for the UI (no functions). */
 export function adapterCatalog() {
   return Object.values(adapters).map((a) => ({
     type: a.type,

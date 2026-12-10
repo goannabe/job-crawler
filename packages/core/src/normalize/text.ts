@@ -6,7 +6,6 @@ export function sha1(input: unknown): string {
   return createHash("sha1").update(s).digest("hex");
 }
 
-/** JSON.stringify with sorted keys, so hashes don't change when key order does. */
 export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
@@ -24,12 +23,10 @@ export function collapseWhitespace(s: string): string {
     .trim();
 }
 
-/** Decodes HTML entities (Greenhouse double-encodes its HTML). */
 export function decodeEntities(s: string): string {
   return cheerio.load(`<textarea>${s}</textarea>`)("textarea").text();
 }
 
-/** Converts HTML to readable plain text, keeping paragraph and list breaks. */
 export function htmlToText(html: string): string {
   const withBreaks = html
     .replace(/<\s*br\s*\/?>/gi, "\n")
@@ -38,7 +35,6 @@ export function htmlToText(html: string): string {
   return collapseWhitespace(cheerio.load(withBreaks).root().text());
 }
 
-/** Lowercase, strip accents, turn punctuation into spaces. */
 export function simplify(s: string): string {
   return s
     .normalize("NFKD")

@@ -10,9 +10,8 @@ const schema = z.object({
   DATABASE_URL: z.string().default("postgres://ujc:ujc@localhost:5434/ujc"),
   REDIS_URL: z.string().default("redis://localhost:6379"),
 
-  ADZUNA_APP_ID: optionalSecret,
-  ADZUNA_APP_KEY: optionalSecret,
   REED_API_KEY: optionalSecret,
+  APIFY_TOKEN: optionalSecret,
 
   CRAWLER_USER_AGENT: z
     .string()
@@ -21,8 +20,8 @@ const schema = z.object({
   CRAWL_INTERVAL_MINUTES: z.coerce.number().int().positive().default(360),
   ENABLE_SCHEDULER: z
     .string()
-    .default("true")
-    .transform((v) => v.toLowerCase() !== "false"),
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
   JOB_FRESHNESS_DAYS: z.coerce.number().int().positive().default(30),
 });
 
@@ -30,9 +29,12 @@ export type Env = z.infer<typeof schema>;
 
 let cached: Env | undefined;
 
-/** Validated environment, parsed once on first use. Loads the root `.env` automatically. */
+export function parseEnv(raw: Record<string, string | undefined>): Env {
+  return schema.parse(raw);
+}
+
 export function env(): Env {
   if (!cached) loadRootEnv();
-  cached ??= schema.parse(process.env);
+  cached ??= parseEnv(process.env);
   return cached;
 }

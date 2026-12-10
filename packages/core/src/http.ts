@@ -22,7 +22,6 @@ export class HttpError extends Error {
 
 export interface PoliteHttpOptions {
   userAgent: string;
-  /** Minimum gap between two requests to the same host. */
   minDelayMs: number;
   maxRetries?: number;
   timeoutMs?: number;
@@ -30,16 +29,6 @@ export interface PoliteHttpOptions {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * fetch() wrapper that behaves like a good citizen:
- *  - identifies itself with a User-Agent
- *  - per-host rate limit (reservation-based, so concurrent callers queue up correctly)
- *  - optional robots.txt check (used for HTML crawling; official APIs are exempt)
- *  - retries 429/5xx with exponential backoff, honouring Retry-After
- *
- * Note: the rate limit is per process. With several worker replicas you'd move it
- * to Redis (e.g. BullMQ's group rate limiter) — a good Phase 4 talking point.
- */
 export class PoliteHttp {
   private nextSlot = new Map<string, number>();
   private robots = new Map<string, Promise<Robot | null>>();
@@ -73,7 +62,6 @@ export class PoliteHttp {
       this.robots.set(origin, robot);
     }
     const r = await robot;
-    // No robots.txt (or unreachable) means no restrictions.
     return r ? (r.isAllowed(url, this.opts.userAgent) ?? true) : true;
   }
 

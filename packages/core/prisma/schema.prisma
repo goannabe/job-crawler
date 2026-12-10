@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum SourceType {
+  reed
+  greenhouse
+  lever
+  jsonld
+
+  @@map("source_type")
+}
+
+enum RunStatus {
+  queued
+  running
+  succeeded
+  failed
+
+  @@map("run_status")
+}
+
+enum RemoteType {
+  onsite
+  hybrid
+  remote
+  unknown
+
+  @@map("remote_type")
+}
+
+enum EmploymentType {
+  full_time
+  part_time
+  contract
+  temporary
+  internship
+  unknown
+
+  @@map("employment_type")
+}
+
+enum SalaryPeriod {
+  year
+  month
+  day
+  hour
+
+  @@map("salary_period")
+}
+
+model Source {
+  id            Int        @id @default(autoincrement())
+  key           String     @unique(map: "sources_key_unique")
+  name          String
+  type          SourceType
+  config        Json       @default("{}")
+  enabled       Boolean    @default(true)
+  lastCrawledAt DateTime?  @map("last_crawled_at") @db.Timestamptz(6)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  crawlRuns CrawlRun[]
+  rawJobs   RawJob[]
+  jobs      Job[]
+
+  @@map("sources")
+}
+
+model CrawlRun {
+  id           Int       @id @default(autoincrement())
+  sourceId     Int       @map("source_id")
+  status       RunStatus @default(queued)
+  trigger      String    @default("manual")
+  fetched      Int       @default(0)
+  newOrChanged Int       @default(0) @map("new_or_changed")
+  processed    Int       @default(0)
+  skipped      Int       @default(0)
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  source  Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "crawl_runs_source_id_sources_id_fk")
+  rawJobs RawJob[]
+
+  @@index([createdAt], map: "crawl_runs_created_idx")
+  @@index([sourceId], map: "crawl_runs_source_idx")
+  @@map("crawl_runs")
+}
+
+model RawJob {
+  id          BigInt   @id @default(autoincrement())
+  sourceId    Int      @map("source_id")
+  crawlRunId  Int?     @map("crawl_run_id")
+  sourceJobId String   @map("source_job_id")
+  contentHash String   @map("content_hash")
+  payload     Json
+  fetchedAt   DateTime @default(now()) @map("fetched_at") @db.Timestamptz(6)
+
+  source   Source    @relation(fields: [sourceId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "raw_jobs_source_id_sources_id_fk")
+  crawlRun CrawlRun? @relation(fields: [crawlRunId], references: [id], onUpdate: NoAction, map: "raw_jobs_crawl_run_id_crawl_runs_id_fk")
+
+  @@unique([sourceId, sourceJobId, contentHash], map: "raw_jobs_source_job_hash_uq")
+  @@map("raw_jobs")
+}
+
+model JobCluster {
+  id        Int      @id @default(autoincrement())
+  dedupeKey String   @unique(map: "job_clusters_dedupe_key_unique") @map("dedupe_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  jobs Job[]
+
+  @@map("job_clusters")
+}
+
+model Job {
+  id                Int            @id @default(autoincrement())
+  sourceId          Int            @map("source_id")
+  sourceJobId       String         @map("source_job_id")
+  clusterId         Int?           @map("cluster_id")
+  rawJobId          BigInt?        @map("raw_job_id")
+  url               String
+  title             String
+  titleNormalized   String         @map("title_normalized")
+  company           String
+  companyNormalized String         @map("company_normalized")
+  locationRaw       String?        @map("location_raw")
+  city              String?
+  region            String?
+  postcodeArea      String?        @map("postcode_area")
+  remote            RemoteType     @default(unknown)
+  employmentType    EmploymentType @default(unknown) @map("employment_type")
+  salaryMin         Int?           @map("salary_min")
+  salaryMax         Int?           @map("salary_max")
+  salaryCurrency    String?        @map("salary_currency")
+  salaryPeriod      SalaryPeriod?  @map("salary_period")
+  salaryAnnualMin   Int?           @map("salary_annual_min")
+  salaryAnnualMax   Int?           @map("salary_annual_max")
+  salaryRaw         String?        @map("salary_raw")
+  description       String?
+  category          String?
+  postedAt          DateTime?      @map("posted_at") @db.Timestamptz(6)
+  expiresAt         DateTime?      @map("expires_at") @db.Timestamptz(6)
+  dedupeKey         String         @map("dedupe_key")
+  contentHash       String         @map("content_hash")
+  firstSeenAt       DateTime       @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime       @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  source  Source      @relation(fields: [sourceId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "jobs_source_id_sources_id_fk")
+  cluster JobCluster? @relation(fields: [clusterId], references: [id], onUpdate: NoAction, map: "jobs_cluster_id_job_clusters_id_fk")
+
+  @@unique([sourceId, sourceJobId], map: "jobs_source_job_uq")
+  @@index([clusterId], map: "jobs_cluster_idx")
+  @@index([dedupeKey])
+  @@index([lastSeenAt], map: "jobs_last_seen_idx")
+  @@index([postedAt], map: "jobs_posted_idx")
+  @@map("jobs")
+}

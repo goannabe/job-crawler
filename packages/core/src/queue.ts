@@ -1,12 +1,6 @@
 import { Queue, type ConnectionOptions } from "bullmq";
 import { env } from "./env";
 
-/**
- * Two-stage pipeline, one queue per stage:
- *   crawl-fetch   : run a source adapter, store raw payloads, fan out to crawl-process
- *   crawl-process : normalise a batch of raw payloads, upsert jobs, assign dedupe clusters
- * Separate queues let each stage scale independently (e.g. KEDA on queue depth later).
- */
 export const QUEUES = {
   fetch: "crawl-fetch",
   process: "crawl-process",
@@ -32,7 +26,6 @@ export function redisConnection(): ConnectionOptions {
     password: url.password ? decodeURIComponent(url.password) : undefined,
     db: url.pathname.length > 1 ? Number(url.pathname.slice(1)) : 0,
     tls: url.protocol === "rediss:" ? {} : undefined,
-    // Required by BullMQ workers (blocking commands must not be retried by ioredis).
     maxRetriesPerRequest: null,
   };
 }

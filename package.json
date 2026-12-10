@@ -8,11 +8,14 @@
     "apps/*"
   ],
   "scripts": {
-    "infra:up": "docker compose up -d",
+    "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
-    "db:push": "npm run db:push -w @ujc/core",
+    "db:generate": "npm run db:generate -w @ujc/core",
+    "db:migrate": "npm run db:migrate -w @ujc/core",
+    "db:deploy": "npm run db:deploy -w @ujc/core",
+    "db:studio": "npm run db:studio -w @ujc/core",
     "db:seed": "npm run seed -w @ujc/worker",
-    "setup": "npm run infra:up && npm run db:push && npm run db:seed",
+    "setup": "npm run infra:up && npm run db:deploy && npm run db:seed",
     "dev": "concurrently -k -n web,worker -c cyan,magenta \"npm run dev -w @ujc/web\" \"npm run dev -w @ujc/worker\"",
     "dev:web": "npm run dev -w @ujc/web",
     "dev:worker": "npm run dev -w @ujc/worker",
@@ -21,7 +24,9 @@
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore",
     "format:check": "prettier --check . --ignore-path .gitignore --ignore-path .prettierignore",
+    "postinstall": "npm run db:generate",
     "test": "jest",
+    "test:integration": "jest -c jest.integration.config.mjs --runInBand",
     "build": "npm run build -w @ujc/web"
   },
   "devDependencies": {

@@ -1,4 +1,4 @@
-import { getSql } from "./db";
+import { getDb, Prisma } from "./db";
 import { env } from "./env";
 import type { EmploymentType, RemoteType, SalaryPeriod, SourceType } from "./types";
 
@@ -41,19 +41,14 @@ export interface JobSearchResult {
   listings: Listing[];
 }
 
-/**
- * Search returns one row per CLUSTER (i.e. de-duplicated), choosing the richest listing
- * (longest description) as the representative, and attaching every source it appears on.
- */
 export async function searchJobs(
   p: JobSearchParams,
 ): Promise<{ results: JobSearchResult[]; total: number }> {
-  const sql = getSql();
   const pageSize = Math.min(p.pageSize ?? 20, 100);
   const page = Math.max(p.page ?? 1, 1);
   const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-  const rows = await sql<(JobSearchResult & { total: number })[]>`
+  const rows = await getDb().$queryRaw<(JobSearchResult & { total: number })[]>`
     WITH reps AS (
       SELECT DISTINCT ON (j.cluster_id) j.*
       FROM jobs j
@@ -83,14 +78,14 @@ export async function searchJobs(
       count(*) OVER()::int AS total
     FROM reps r
     WHERE true
-      ${p.q ? sql`AND (r.title ILIKE ${like(p.q)} OR r.company ILIKE ${like(p.q)} OR r.category ILIKE ${like(p.q)})` : sql``}
-      ${p.location ? sql`AND (r.city ILIKE ${like(p.location)} OR r.region ILIKE ${like(p.location)} OR r.location_raw ILIKE ${like(p.location)})` : sql``}
-      ${p.remote ? sql`AND r.remote = ${p.remote}` : sql``}
-      ${p.employmentType ? sql`AND r.employment_type = ${p.employmentType}` : sql``}
-      ${p.minSalary ? sql`AND coalesce(r.salary_annual_max, r.salary_annual_min) >= ${p.minSalary}` : sql``}
-      ${p.postedWithinDays ? sql`AND r.posted_at > now() - make_interval(days => ${p.postedWithinDays})` : sql``}
-      ${p.sourceType ? sql`AND EXISTS (SELECT 1 FROM jobs j3 JOIN sources s3 ON s3.id = j3.source_id WHERE j3.cluster_id = r.cluster_id AND s3.type = ${p.sourceType})` : sql``}
-    ORDER BY ${p.sort === "salary" ? sql`coalesce(r.salary_annual_max, r.salary_annual_min) DESC NULLS LAST,` : sql``} r.posted_at DESC NULLS LAST, r.id DESC
+      ${p.q ? Prisma.sql`AND (r.title ILIKE ${like(p.q)} OR r.company ILIKE ${like(p.q)} OR r.category ILIKE ${like(p.q)})` : Prisma.empty}
+      ${p.location ? Prisma.sql`AND (r.city ILIKE ${like(p.location)} OR r.region ILIKE ${like(p.location)} OR r.location_raw ILIKE ${like(p.location)})` : Prisma.empty}
+      ${p.remote ? Prisma.sql`AND r.remote = ${p.remote}::remote_type` : Prisma.empty}
+      ${p.employmentType ? Prisma.sql`AND r.employment_type = ${p.employmentType}::employment_type` : Prisma.empty}
+      ${p.minSalary ? Prisma.sql`AND coalesce(r.salary_annual_max, r.salary_annual_min) >= ${p.minSalary}` : Prisma.empty}
+      ${p.postedWithinDays ? Prisma.sql`AND r.posted_at > now() - make_interval(days => ${p.postedWithinDays})` : Prisma.empty}
+      ${p.sourceType ? Prisma.sql`AND EXISTS (SELECT 1 FROM jobs j3 JOIN sources s3 ON s3.id = j3.source_id WHERE j3.cluster_id = r.cluster_id AND s3.type = ${p.sourceType}::source_type)` : Prisma.empty}
+    ORDER BY ${p.sort === "salary" ? Prisma.sql`coalesce(r.salary_annual_max, r.salary_annual_min) DESC NULLS LAST,` : Prisma.empty} r.posted_at DESC NULLS LAST, r.id DESC
     LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
 
   return { results: rows.map(({ total: _t, ...r }) => r), total: rows[0]?.total ?? 0 };
@@ -124,19 +119,35 @@ export interface ClusterDetail {
 }
 
 export async function getCluster(clusterId: number): Promise<ClusterDetail | null> {
-  const sql = getSql();
-  const [cluster] = await sql<{ id: number; dedupeKey: string }[]>`
-    SELECT id, dedupe_key AS "dedupeKey" FROM job_clusters WHERE id = ${clusterId}`;
+  const cluster = await getDb().jobCluster.findUnique({
+    where: { id: clusterId },
+    include: { jobs: { include: { source: { select: { name: true, type: true } } } } },
+  });
   if (!cluster) return null;
-  const jobs = await sql<ClusterDetail["jobs"]>`
-    SELECT j.id, j.title, j.company, j.location_raw AS "locationRaw", j.city, j.region, j.remote,
-           j.employment_type AS "employmentType", j.salary_min AS "salaryMin", j.salary_max AS "salaryMax",
-           j.salary_period AS "salaryPeriod", j.salary_currency AS "salaryCurrency", j.salary_raw AS "salaryRaw",
-           j.description, j.category, j.url, j.posted_at AS "postedAt", j.last_seen_at AS "lastSeenAt",
-           s.name AS "sourceName", s.type AS "sourceType"
-    FROM jobs j JOIN sources s ON s.id = j.source_id
-    WHERE j.cluster_id = ${clusterId}
-    ORDER BY length(coalesce(j.description, '')) DESC`;
+  const jobs = cluster.jobs
+    .map((j) => ({
+      id: j.id,
+      title: j.title,
+      company: j.company,
+      locationRaw: j.locationRaw,
+      city: j.city,
+      region: j.region,
+      remote: j.remote,
+      employmentType: j.employmentType,
+      salaryMin: j.salaryMin,
+      salaryMax: j.salaryMax,
+      salaryPeriod: j.salaryPeriod,
+      salaryCurrency: j.salaryCurrency,
+      salaryRaw: j.salaryRaw,
+      description: j.description,
+      category: j.category,
+      url: j.url,
+      postedAt: j.postedAt,
+      lastSeenAt: j.lastSeenAt,
+      sourceName: j.source.name,
+      sourceType: j.source.type,
+    }))
+    .sort((a, b) => (b.description?.length ?? 0) - (a.description?.length ?? 0));
   return { clusterId: cluster.id, dedupeKey: cluster.dedupeKey, jobs };
 }
 
@@ -154,16 +165,29 @@ export interface SourceSummary {
 }
 
 export async function listSources(): Promise<SourceSummary[]> {
-  const sql = getSql();
-  return sql<SourceSummary[]>`
-    SELECT s.id, s.key, s.name, s.type, s.config, s.enabled, s.last_crawled_at AS "lastCrawledAt",
-           (SELECT count(*)::int FROM jobs j WHERE j.source_id = s.id) AS "jobCount",
-           lr.status AS "lastRunStatus", lr.error AS "lastRunError"
-    FROM sources s
-    LEFT JOIN LATERAL (
-      SELECT status, error FROM crawl_runs r WHERE r.source_id = s.id ORDER BY r.created_at DESC LIMIT 1
-    ) lr ON true
-    ORDER BY s.type, s.name`;
+  const rows = await getDb().source.findMany({
+    orderBy: [{ type: "asc" }, { name: "asc" }],
+    include: {
+      _count: { select: { jobs: true } },
+      crawlRuns: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { status: true, error: true },
+      },
+    },
+  });
+  return rows.map((s) => ({
+    id: s.id,
+    key: s.key,
+    name: s.name,
+    type: s.type,
+    config: s.config as Record<string, unknown>,
+    enabled: s.enabled,
+    lastCrawledAt: s.lastCrawledAt,
+    jobCount: s._count.jobs,
+    lastRunStatus: s.crawlRuns[0]?.status ?? null,
+    lastRunError: s.crawlRuns[0]?.error ?? null,
+  }));
 }
 
 export interface RunSummary {
@@ -183,14 +207,26 @@ export interface RunSummary {
 }
 
 export async function listRuns(limit = 50): Promise<RunSummary[]> {
-  const sql = getSql();
-  return sql<RunSummary[]>`
-    SELECT r.id, s.name AS "sourceName", s.type AS "sourceType", r.status, r.trigger, r.fetched,
-           r.new_or_changed AS "newOrChanged", r.processed, r.skipped, r.error,
-           r.created_at AS "createdAt", r.started_at AS "startedAt", r.finished_at AS "finishedAt"
-    FROM crawl_runs r JOIN sources s ON s.id = r.source_id
-    ORDER BY r.created_at DESC
-    LIMIT ${limit}`;
+  const rows = await getDb().crawlRun.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { source: { select: { name: true, type: true } } },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    sourceName: r.source.name,
+    sourceType: r.source.type,
+    status: r.status,
+    trigger: r.trigger,
+    fetched: r.fetched,
+    newOrChanged: r.newOrChanged,
+    processed: r.processed,
+    skipped: r.skipped,
+    error: r.error,
+    createdAt: r.createdAt,
+    startedAt: r.startedAt,
+    finishedAt: r.finishedAt,
+  }));
 }
 
 export interface Stats {
@@ -201,12 +237,11 @@ export interface Stats {
 }
 
 export async function getStats(): Promise<Stats> {
-  const sql = getSql();
-  const [row] = await sql<Stats[]>`
-    SELECT
-      (SELECT count(*)::int FROM jobs) AS jobs,
-      (SELECT count(*)::int FROM job_clusters) AS clusters,
-      (SELECT count(*)::int FROM jobs) - (SELECT count(*)::int FROM job_clusters) AS duplicates,
-      (SELECT count(*)::int FROM sources WHERE enabled) AS sources`;
-  return row!;
+  const db = getDb();
+  const [jobs, clusters, sources] = await Promise.all([
+    db.job.count(),
+    db.jobCluster.count(),
+    db.source.count({ where: { enabled: true } }),
+  ]);
+  return { jobs, clusters, duplicates: jobs - clusters, sources };
 }

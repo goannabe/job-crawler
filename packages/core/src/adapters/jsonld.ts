@@ -6,14 +6,9 @@ import { sha1 } from "../normalize/text";
 import type { RemoteType, SalaryPeriod } from "../types";
 import type { SourceAdapter } from "./types";
 
-/**
- * Generic crawler for company career pages that embed schema.org/JobPosting JSON-LD
- * (most sites do, because Google for Jobs requires it). Checks robots.txt before every page.
- */
 const configSchema = z.object({
   startUrls: z.array(z.url()).min(1),
   companyName: z.string().optional(),
-  /** Follow same-site links from the start pages that look like job pages (one level deep). */
   followLinks: z.boolean().default(true),
   linkPattern: z.string().default("job|career|vacanc|position|opening|role"),
   maxPages: z.number().int().min(1).max(500).default(50),
@@ -37,7 +32,6 @@ function str(v: unknown): string | null {
   return null;
 }
 
-/** Finds every JobPosting object in a page's JSON-LD blocks (handles arrays and @graph). */
 export function extractJobPostings(html: string): Json[] {
   const $ = cheerio.load(html);
   const found: Json[] = [];
@@ -52,7 +46,7 @@ export function extractJobPostings(html: string): Json[] {
     try {
       visit(JSON.parse($(el).text()));
     } catch {
-      /* invalid JSON-LD is common; ignore */
+      return;
     }
   });
   return found;
@@ -166,7 +160,7 @@ export const jsonLdAdapter: SourceAdapter<Config> = {
               queue.push({ url: href, depth: 1 });
             }
           } catch {
-            /* bad href */
+            return;
           }
         });
       }

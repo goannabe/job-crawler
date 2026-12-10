@@ -33,7 +33,6 @@ export function Badge({
 }
 
 const SOURCE_TONE: Record<SourceType, Tone> = {
-  adzuna: "blue",
   reed: "red",
   greenhouse: "green",
   lever: "violet",

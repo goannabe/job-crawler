@@ -25,8 +25,8 @@ export function AddSourceForm({ catalog }: { catalog: CatalogEntry[] }) {
       <div>
         <h2 className="text-base font-semibold text-gray-900">Add a source</h2>
         <p className="text-sm text-gray-600">
-          Any company on Greenhouse or Lever, a keyword search on Adzuna/Reed, or a careers page
-          with JSON-LD.
+          Any company on Greenhouse or Lever, a keyword search on Reed, or a careers page with
+          JSON-LD.
         </p>
       </div>
 

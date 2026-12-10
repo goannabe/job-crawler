@@ -1,4 +1,3 @@
-/** UK towns/cities we recognise, mapped to their ITL1 region. Extend freely. */
 const PLACES: Record<string, string> = {
   london: "London",
   croydon: "London",
@@ -116,7 +115,6 @@ function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Longest names first so "newcastle upon tyne" beats "newcastle".
 const PLACE_RE = new RegExp(
   `\\b(${Object.keys(PLACES)
     .sort((a, b) => b.length - a.length)
@@ -134,7 +132,6 @@ const UK_MARKER_RE =
   /\b(uk|u\.k\.|united kingdom|great britain|gb|england|scotland|wales|northern ireland|britain)\b/i;
 const NON_UK_COUNTRY_RE =
   /\b(usa|united states|canada|ireland|germany|france|spain|portugal|netherlands|poland|india|singapore|australia|brazil|mexico|emea|apac|americas)\b/i;
-// "(DE)" country codes (Lever style) and ", NY" US state suffixes — case-sensitive on purpose.
 const NON_UK_CODE_RE =
   /\((?!GB\)|UK\))[A-Z]{2}\)|,\s*(AL|AK|AZ|CA|CO|CT|FL|GA|IL|MA|MD|MI|MN|NC|NJ|NY|OH|OR|PA|TX|VA|WA)\b/;
 
@@ -163,10 +160,6 @@ export function parseLocation(
   return { city, region, postcodeArea: postcode };
 }
 
-/**
- * Is this location string in the UK? Used to filter ATS boards of international
- * companies (e.g. Monzo lists Barcelona and Dublin roles too).
- */
 export function isUkLocation(raw: string | null | undefined, hints: string[] = []): boolean {
   const text = [raw ?? "", ...hints].filter(Boolean).join(" ; ");
   if (!text.trim()) return false;

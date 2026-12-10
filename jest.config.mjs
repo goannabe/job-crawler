@@ -1,11 +1,3 @@
-// Root Jest config: one project per workspace, so `npm test` runs every workspace's tests.
-//
-// TypeScript is compiled by SWC (@swc/jest) to CommonJS just for the test run. Jest only treats
-// `.ts` files as native ESM when they are listed in `extensionsToTreatAsEsm`, so the
-// `"type": "module"` packages run without `--experimental-vm-modules` and `jest.mock` hoisting
-// keeps working.
-
-/** @param {{ jsx?: boolean }} [opts] */
 const swcTransform = ({ jsx = false } = {}) => [
   "@swc/jest",
   {
@@ -18,19 +10,15 @@ const swcTransform = ({ jsx = false } = {}) => [
   },
 ];
 
-/** Settings shared by every workspace project. */
 const base = {
   testEnvironment: "node",
   testMatch: ["<rootDir>/**/*.test.{ts,tsx}"],
-  testPathIgnorePatterns: ["/node_modules/", "/.next/"],
-  // The Next.js build output contains a copy of package.json files; keep it out of the module map.
+  testPathIgnorePatterns: ["/node_modules/", "/.next/", "\\.integration\\.test\\.ts$"],
   modulePathIgnorePatterns: ["<rootDir>/.next/"],
   moduleFileExtensions: ["ts", "tsx", "js", "mjs", "cjs", "json"],
-  // Allow ESM-style relative imports with a `.js` extension (`./foo.js` -> `./foo.ts`).
   moduleNameMapper: { "^(\\.{1,2}/.*)\\.js$": "$1" },
 };
 
-/** @type {import('jest').Config} */
 const config = {
   projects: [
     {

@@ -6,3 +6,5 @@ export * from "./runs";
 export * from "./sources";
 export * from "./stats";
 export * from "./usage";
+export * from "./roles";
+export * from "./saved-jobs";

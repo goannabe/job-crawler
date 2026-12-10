@@ -74,3 +74,9 @@ export interface NormalizedJob {
   dedupeKey: string;
   contentHash: string;
 }
+
+export const USER_ROLES = ["user", "admin"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const SAVED_JOB_STATUSES = ["saved", "applied", "interview", "offer", "rejected"] as const;
+export type SavedJobStatus = (typeof SAVED_JOB_STATUSES)[number];

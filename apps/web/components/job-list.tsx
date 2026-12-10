@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import type { EmploymentType, RemoteType, SourceType } from "@ujc/core/types";
 import { JobDrawer } from "@/components/job-drawer";
+import { SaveButton } from "@/components/save-button";
 import { Badge, SourceBadge } from "@/components/ui";
 import { summariseSources } from "@/lib/source-summary";
 import { buildListHref, resolveJob } from "@/lib/job-list-url";
@@ -125,6 +126,9 @@ function JobCard({
           ))}
           {summary.more > 0 && <span className="font-medium text-gray-600">+{summary.more}</span>}
           <span>{summary.label}</span>
+        </span>
+        <span className="ml-auto">
+          <SaveButton clusterId={job.clusterId} title={job.title} />
         </span>
       </div>
     </li>

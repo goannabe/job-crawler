@@ -21,6 +21,7 @@ export const APP_CONFIG = deepFreeze({
     windowMs: 60_000,
     read: 60,
     adminWrite: 10,
+    userWrite: 60,
   },
   http: {
     timeoutMs: 20_000,

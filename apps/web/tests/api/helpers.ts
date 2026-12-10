@@ -1,12 +1,37 @@
 import { jest } from "@jest/globals";
 
-export const TOKEN = "test-admin-token-0123456789";
+export interface TestUser {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: "user" | "admin";
+}
 
-export const state = { token: TOKEN as string | undefined };
+export const ADMIN_USER: TestUser = {
+  id: "admin-1",
+  name: "Ada Admin",
+  email: "ada@example.com",
+  image: null,
+  role: "admin",
+};
+
+export const NORMAL_USER: TestUser = {
+  id: "user-1",
+  name: "Una User",
+  email: "una@example.com",
+  image: null,
+  role: "user",
+};
+
+export const state = { user: ADMIN_USER as TestUser | null };
 
 export function mockEnv() {
   jest.doMock("@ujc/core/env", () => ({
-    env: () => ({ ADMIN_API_TOKEN: state.token }),
+    env: () => ({ BETTER_AUTH_URL: "http://localhost:3000" }),
+  }));
+  jest.doMock("@ujc/core/auth", () => ({
+    getSessionUser: async () => state.user,
   }));
 }
 
@@ -17,16 +42,14 @@ export async function freshLimiter() {
   return store;
 }
 
-export function request(path: string, init: RequestInit & { token?: string | null } = {}) {
-  const { token, headers, ...rest } = init;
+export function request(path: string, init: RequestInit = {}) {
+  const { headers, ...rest } = init;
   const h = new Headers(headers);
-  if (token) h.set("authorization", `Bearer ${token}`);
   if (!h.has("x-forwarded-for")) h.set("x-forwarded-for", "203.0.113.7");
   return new Request(`http://localhost${path}`, { ...rest, headers: h });
 }
 
-export const admin = (path: string, init: RequestInit = {}) =>
-  request(path, { ...init, token: TOKEN });
+export const admin = (path: string, init: RequestInit = {}) => request(path, init);
 
 export const jsonBody = (body: unknown): RequestInit => ({
   method: "PATCH",

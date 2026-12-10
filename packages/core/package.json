@@ -16,7 +16,8 @@
     "./schedule": "./src/schedule.ts",
     "./cron": "./src/cron.ts",
     "./seed": "./src/seed.ts",
-    "./env": "./src/env.ts"
+    "./env": "./src/env.ts",
+    "./auth": "./src/auth/index.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",
@@ -28,6 +29,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "better-auth": "^1.7.30",
     "bullmq": "^5.81.5",
     "cheerio": "^1.2.0",
     "cron-parser": "4.9.0",

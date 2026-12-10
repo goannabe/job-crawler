@@ -4,12 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-export function NavLinks() {
+export function NavLinks({ admin }: { admin: boolean }) {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "Jobs" },
-    { href: "/sources", label: "Crawl settings" },
-    { href: "/runs", label: "Crawl runs" },
+    ...(admin
+      ? [
+          { href: "/sources", label: "Crawl settings" },
+          { href: "/runs", label: "Crawl runs" },
+        ]
+      : []),
   ];
   return (
     <nav className="flex gap-1">

@@ -4,10 +4,12 @@ import { listSources } from "@ujc/core/services";
 import { CrawlSettingsForm } from "@/components/crawl-settings-form";
 import { Badge, EmptyState, PageHeader, SourceBadge, StatusBadge } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
+import { requireAdminPage } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function SourcesPage() {
+  await requireAdminPage("/sources");
   const list = await listSources();
   const e = env();
   const missingEnv = (type: keyof typeof adapters) =>

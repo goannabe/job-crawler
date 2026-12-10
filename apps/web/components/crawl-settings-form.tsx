@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { SOURCE_TYPES, type SourceType } from "@ujc/core/types";
-import { adminFetch, useAdminToken, type ApiFailure } from "@/lib/admin-client";
+import { apiFetch, type ApiFailure } from "@/lib/api-client";
 import { SOURCE_LABEL } from "@/lib/format";
 
 interface Settings {
@@ -29,87 +29,51 @@ function describe(error: ApiFailure): string {
   return details ? `${error.message} (${details})` : error.message;
 }
 
-function TokenPrompt({ onSave, notice }: { onSave: (token: string) => void; notice?: string }) {
-  const [value, setValue] = useState("");
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (value.trim()) onSave(value.trim());
-      }}
-      className="card flex flex-wrap items-end gap-3 p-5"
-    >
-      <label className="min-w-64 flex-1 text-sm font-medium text-gray-700">
-        Admin token
-        <input
-          type="password"
-          autoComplete="off"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="ADMIN_API_TOKEN"
-          className="input mt-1"
-        />
-      </label>
-      <button type="submit" className="btn btn-primary">
-        Unlock
-      </button>
-      <p className="w-full text-xs text-gray-500">
-        {notice ??
-          "Crawl settings are admin-only. The token is kept in this tab's session storage only."}
-      </p>
-    </form>
-  );
-}
-
 export function CrawlSettingsForm() {
   const router = useRouter();
-  const [token, setToken] = useAdminToken();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saved, setSaved] = useState<Settings["schedule"] | null>(null);
-  const [notice, setNotice] = useState<string | undefined>();
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState<"save" | "crawl" | null>(null);
 
-  const rejectToken = useCallback(
-    (error: ApiFailure) => {
-      if (error.status === 401 || error.status === 403) {
-        setToken(null);
-        setSettings(null);
-        setSaved(null);
-        setNotice(describe(error));
-        return true;
-      }
-      return false;
-    },
-    [setToken],
-  );
+  const rejectAccess = useCallback((error: ApiFailure) => {
+    if (error.status === 401 || error.status === 403) {
+      setSettings(null);
+      setSaved(null);
+      setBlocked(
+        error.status === 401
+          ? "Your session has expired. Sign in again to manage crawl settings."
+          : "Crawl settings need an admin account.",
+      );
+      return true;
+    }
+    return false;
+  }, []);
 
   useEffect(() => {
-    if (!token) return;
     let cancelled = false;
-    adminFetch<Settings>(token, "/api/v1/crawl/settings").then((res) => {
+    apiFetch<Settings>("/api/v1/crawl/settings").then((res) => {
       if (cancelled) return;
       if (res.ok) {
         setSettings(res.body);
         setSaved(res.body.schedule);
-      } else if (!rejectToken(res.error)) setMessage({ tone: "error", text: describe(res.error) });
+      } else if (!rejectAccess(res.error)) setMessage({ tone: "error", text: describe(res.error) });
     });
     return () => {
       cancelled = true;
     };
-  }, [token, rejectToken]);
+  }, [rejectAccess]);
 
-  if (!token) {
+  if (blocked)
     return (
-      <TokenPrompt
-        notice={notice}
-        onSave={(t) => {
-          setNotice(undefined);
-          setToken(t);
-        }}
-      />
+      <p role="alert" className="text-sm text-red-600">
+        {blocked}{" "}
+        <a href="/sign-in?returnTo=%2Fsources" className="font-medium underline">
+          Sign in
+        </a>
+      </p>
     );
-  }
   if (!settings)
     return <p className="text-sm text-gray-500">{message?.text ?? "Loading settings…"}</p>;
 
@@ -117,15 +81,14 @@ export function CrawlSettingsForm() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!token || !settings) return;
+    if (!settings) return;
     setBusy("save");
     setMessage(null);
     const scheduleChanged =
       !saved ||
       saved.enabled !== settings.schedule.enabled ||
       saved.cron !== settings.schedule.cron;
-    const res = await adminFetch<Settings & { scheduleSync: "ok" | "pending" }>(
-      token,
+    const res = await apiFetch<Settings & { scheduleSync: "ok" | "pending" }>(
       "/api/v1/crawl/settings",
       {
         method: "PATCH",
@@ -156,17 +119,16 @@ export function CrawlSettingsForm() {
             }
           : { tone: "ok", text: "Settings saved. The next crawl will use them." },
       );
-    } else if (!rejectToken(res.error)) setMessage({ tone: "error", text: describe(res.error) });
+    } else if (!rejectAccess(res.error)) setMessage({ tone: "error", text: describe(res.error) });
   }
 
   async function crawlNow() {
-    if (!token) return;
     setBusy("crawl");
     setMessage(null);
-    const res = await adminFetch<{
+    const res = await apiFetch<{
       runIds: number[];
       skipped: { provider: SourceType; reason: string }[];
-    }>(token, "/api/v1/crawl/run", { method: "POST" });
+    }>("/api/v1/crawl/run", { method: "POST" });
     setBusy(null);
     if (res.ok) {
       if (res.body.skipped.length === 0) router.push("/runs");
@@ -177,7 +139,7 @@ export function CrawlSettingsForm() {
           text: `Queued ${res.body.runIds.length} crawl(s). Skipped, daily limit reached: ${names}. Limits reset at 00:00.`,
         });
       }
-    } else if (!rejectToken(res.error)) setMessage({ tone: "error", text: describe(res.error) });
+    } else if (!rejectAccess(res.error)) setMessage({ tone: "error", text: describe(res.error) });
   }
 
   const label = "block text-sm font-medium text-gray-700";
@@ -344,13 +306,7 @@ export function CrawlSettingsForm() {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
-        <button
-          type="button"
-          className="text-xs text-gray-500 underline"
-          onClick={() => setToken(null)}
-        >
-          Forget admin token
-        </button>
+        <span className="text-xs text-gray-500">Changes apply to the next crawl.</span>
         <div className="flex gap-2">
           <button type="submit" className="btn btn-secondary" disabled={busy !== null}>
             {busy === "save" ? "Saving…" : "Save settings"}

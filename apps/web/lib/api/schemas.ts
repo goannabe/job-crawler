@@ -1,5 +1,18 @@
-import { EMPLOYMENT_TYPES, REMOTE_TYPES, SALARY_PERIODS, SOURCE_TYPES } from "@ujc/core";
-import { crawlSettingsPatchSchema, crawlSettingsSchema, RUN_STATUSES } from "@ujc/core/services";
+import {
+  EMPLOYMENT_TYPES,
+  REMOTE_TYPES,
+  SALARY_PERIODS,
+  SAVED_JOB_STATUSES,
+  SOURCE_TYPES,
+  USER_ROLES,
+} from "@ujc/core";
+import {
+  crawlSettingsPatchSchema,
+  crawlSettingsSchema,
+  RUN_STATUSES,
+  savedJobCreateSchema,
+  savedJobPatchSchema,
+} from "@ujc/core/services";
 import { APP_CONFIG } from "@ujc/core/config";
 import { z } from "zod";
 
@@ -223,3 +236,34 @@ export function fixedSettings() {
 }
 
 export { crawlSettingsPatchSchema, crawlSettingsSchema };
+
+export const meSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable(),
+  role: z.enum(USER_ROLES),
+});
+
+export const savedJobsQuerySchema = z.object({
+  status: z.enum(SAVED_JOB_STATUSES).optional(),
+  ...pagingQuery,
+});
+
+export const savedJobSchema = z.object({
+  id: z.number().int(),
+  clusterId: z.number().int().nullable().meta({
+    description: "Null once the job's cluster no longer exists; the snapshot fields remain",
+  }),
+  title: z.string(),
+  company: z.string(),
+  location: z.string().nullable(),
+  status: z.enum(SAVED_JOB_STATUSES),
+  notes: z.string().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+export const savedJobPageSchema = pageOf(savedJobSchema);
+
+export { savedJobCreateSchema, savedJobPatchSchema };

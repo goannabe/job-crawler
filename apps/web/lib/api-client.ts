@@ -1,27 +1,3 @@
-import { useSyncExternalStore } from "react";
-
-const STORAGE_KEY = "ujc.adminToken";
-const EVENT = "ujc:admin-token";
-
-function subscribe(callback: () => void) {
-  window.addEventListener(EVENT, callback);
-  return () => window.removeEventListener(EVENT, callback);
-}
-
-export function useAdminToken(): [string | null, (token: string | null) => void] {
-  const token = useSyncExternalStore(
-    subscribe,
-    () => window.sessionStorage.getItem(STORAGE_KEY),
-    () => null,
-  );
-  const setToken = (next: string | null) => {
-    if (next) window.sessionStorage.setItem(STORAGE_KEY, next);
-    else window.sessionStorage.removeItem(STORAGE_KEY);
-    window.dispatchEvent(new Event(EVENT));
-  };
-  return [token, setToken];
-}
-
 export interface ApiFailure {
   status: number;
   code: string;
@@ -32,8 +8,7 @@ export interface ApiFailure {
 
 export type ApiResult<T> = { ok: true; status: number; body: T } | { ok: false; error: ApiFailure };
 
-export async function adminFetch<T>(
-  token: string,
+export async function apiFetch<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<ApiResult<T>> {
@@ -41,10 +16,8 @@ export async function adminFetch<T>(
   try {
     res = await fetch(path, {
       method: init.method ?? "GET",
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-      },
+      credentials: "same-origin",
+      headers: init.body === undefined ? {} : { "content-type": "application/json" },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {

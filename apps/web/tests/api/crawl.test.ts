@@ -1,5 +1,15 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { admin, exhaust, freshLimiter, jsonBody, mockEnv, request, state, TOKEN } from "./helpers";
+import {
+  ADMIN_USER,
+  admin,
+  exhaust,
+  freshLimiter,
+  jsonBody,
+  mockEnv,
+  NORMAL_USER,
+  request,
+  state,
+} from "./helpers";
 
 const getCrawlSettings = jest.fn<() => Promise<unknown>>();
 const updateCrawlSettings = jest.fn<(patch: unknown) => Promise<unknown>>();
@@ -31,7 +41,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await freshLimiter();
-  state.token = TOKEN;
+  state.user = ADMIN_USER;
   for (const m of [getCrawlSettings, updateCrawlSettings, startManualCrawl, listRuns, getUsage])
     m.mockReset();
   getUsage.mockResolvedValue(usage);
@@ -77,39 +87,42 @@ const endpoints = {
 };
 
 describe("admin access", () => {
-  it.each(Object.keys(endpoints))("%s returns 401 without a token", async (name) => {
-    const res = await endpoints[name as keyof typeof endpoints]();
-    expect(res.status).toBe(401);
-    expect((await res.json()).error.code).toBe("unauthorized");
-    expect(res.headers.get("WWW-Authenticate")).toContain("Bearer");
+  const untouched = () => {
     expect(getCrawlSettings).not.toHaveBeenCalled();
     expect(updateCrawlSettings).not.toHaveBeenCalled();
     expect(startManualCrawl).not.toHaveBeenCalled();
     expect(listRuns).not.toHaveBeenCalled();
+  };
+
+  it.each(Object.keys(endpoints))("%s returns 401 when signed out", async (name) => {
+    state.user = null;
+    const res = await endpoints[name as keyof typeof endpoints]();
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe("unauthorized");
+    untouched();
   });
 
-  it("returns 401 for a wrong token", async () => {
+  it.each(Object.keys(endpoints))("%s returns 403 for a signed-in non-admin", async (name) => {
+    state.user = NORMAL_USER;
+    const res = await endpoints[name as keyof typeof endpoints]();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe("forbidden");
+    untouched();
+  });
+
+  it("lets an admin through", async () => {
+    getCrawlSettings.mockResolvedValue(sample);
+    const res = await settings.GET(request("/api/v1/crawl/settings"), undefined);
+    expect(res.status).toBe(200);
+  });
+
+  it("ignores a leftover bearer token", async () => {
+    state.user = null;
     const res = await settings.GET(
-      request("/api/v1/crawl/settings", { token: "not-the-token" }),
+      request("/api/v1/crawl/settings", { headers: { authorization: "Bearer anything" } }),
       undefined,
     );
     expect(res.status).toBe(401);
-  });
-
-  it.each(Object.keys(endpoints))("%s refuses when ADMIN_API_TOKEN is unset", async (name) => {
-    state.token = undefined;
-    const res = await endpoints[name as keyof typeof endpoints]();
-    expect(res.status).toBe(403);
-    expect((await res.json()).error.code).toBe("admin_disabled");
-  });
-
-  it("does not let a token-less request through even if the caller sends 'Bearer undefined'", async () => {
-    state.token = undefined;
-    const res = await settings.GET(
-      request("/api/v1/crawl/settings", { token: "undefined" }),
-      undefined,
-    );
-    expect(res.status).toBe(403);
   });
 });
 
@@ -223,7 +236,7 @@ describe("PATCH /api/v1/crawl/settings", () => {
     expect(Number(last.headers.get("Retry-After"))).toBeGreaterThan(0);
   });
 
-  it("rate limits before checking the token so guessing is throttled", async () => {
+  it("rate limits before checking the session so guessing is throttled", async () => {
     const { last } = await exhaust(
       () => settings.PATCH(request("/api/v1/crawl/settings", jsonBody({})), undefined),
       10,

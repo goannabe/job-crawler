@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { listSavedIndex } from "@ujc/core/services";
 import { NavLinks } from "@/components/client";
+import { SavedJobsProvider } from "@/components/saved-jobs-context";
+import { UserMenu } from "@/components/user-menu";
+import { currentUser } from "@/lib/session";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,7 +12,9 @@ export const metadata: Metadata = {
   description: "UK jobs from free, crawl-friendly sources — normalised and de-duplicated.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const user = await currentUser();
+  const saved = user ? await listSavedIndex(user.id) : [];
   return (
     <html lang="en-GB">
       <body className="min-h-screen font-sans antialiased">
@@ -20,10 +26,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </span>
               Job Crawler
             </Link>
-            <NavLinks />
+            <div className="flex items-center gap-3">
+              <NavLinks admin={user?.role === "admin"} />
+              <UserMenu
+                user={
+                  user && {
+                    name: user.name,
+                    email: user.email,
+                    image: user.image,
+                    role: user.role,
+                  }
+                }
+              />
+            </div>
           </div>
         </header>
-        <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
+        <SavedJobsProvider signedIn={Boolean(user)} initial={saved}>
+          <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
+        </SavedJobsProvider>
       </body>
     </html>
   );

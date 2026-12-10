@@ -1,13 +1,16 @@
+import { ESM_PACKAGES } from "./jest.config.mjs";
+
 export default {
   rootDir: "packages/core",
   displayName: "integration",
   testEnvironment: "node",
   testMatch: ["<rootDir>/src/**/*.integration.test.ts"],
   moduleFileExtensions: ["ts", "js", "mjs", "cjs", "json"],
+  transformIgnorePatterns: [`/node_modules/(?!(?:${ESM_PACKAGES.join("|")})/)`],
   moduleNameMapper: { "^(\\.{1,2}/.*)\\.js$": "$1" },
   globalSetup: "<rootDir>/src/integration/global-setup.ts",
   transform: {
-    "^.+\\.ts$": [
+    "^.+\\.(?:ts|m?js)$": [
       "@swc/jest",
       {
         jsc: { target: "es2023", parser: { syntax: "typescript" } },

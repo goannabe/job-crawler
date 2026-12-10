@@ -1,11 +1,14 @@
 import { BadRequestError, ConflictError, NotFoundError } from "@ujc/core/errors";
-import { requireAdmin } from "./admin";
+import type { SessionUser } from "@ujc/core/auth";
+import { requireAdmin, requireUser } from "./admin";
+import { checkSameOrigin } from "./csrf";
 import { ApiError, errorResponse } from "./http";
 import { checkRateLimit, rateLimitHeaders, type RateLimitKind } from "./rate-limit";
 
 export interface RouteOptions {
   limit: RateLimitKind;
   admin?: boolean;
+  user?: boolean;
 }
 
 export function toErrorResponse(err: unknown): Response {
@@ -20,7 +23,7 @@ export function toErrorResponse(err: unknown): Response {
 
 export function apiRoute<Ctx = unknown>(
   options: RouteOptions,
-  fn: (req: Request, ctx: Ctx) => Promise<Response>,
+  fn: (req: Request, ctx: Ctx, user: SessionUser | null) => Promise<Response>,
 ) {
   return async (req: Request, ctx: Ctx): Promise<Response> => {
     const limited = await checkRateLimit(req, options.limit);
@@ -32,8 +35,13 @@ export function apiRoute<Ctx = unknown>(
       });
     } else {
       try {
-        if (options.admin) requireAdmin(req);
-        response = await fn(req, ctx);
+        checkSameOrigin(req);
+        const user = options.admin
+          ? await requireAdmin(req)
+          : options.user
+            ? await requireUser(req)
+            : null;
+        response = await fn(req, ctx, user);
       } catch (err) {
         response = toErrorResponse(err);
       }

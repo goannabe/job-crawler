@@ -1,0 +1,123 @@
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { getDb } from "../db";
+import { env } from "../env";
+import { parseAdminEmails, resolveRole } from "../services/roles";
+import type { UserRole } from "../types";
+
+const DEV_SECRET = "dev-only-secret-change-me-before-deploying-0123456789";
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: UserRole;
+}
+
+export function isGoogleConfigured(): boolean {
+  const e = env();
+  return Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET);
+}
+
+const MIN_SECRET_LENGTH = 32;
+
+function isLocalUrl(value: string): boolean {
+  try {
+    const host = new URL(value).hostname;
+    return host === "localhost" || host === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+export function authSecret(): string {
+  const e = env();
+  if (e.BETTER_AUTH_SECRET) {
+    if (e.BETTER_AUTH_SECRET.length < MIN_SECRET_LENGTH)
+      throw new Error(
+        `BETTER_AUTH_SECRET must be at least ${MIN_SECRET_LENGTH} characters (openssl rand -base64 32)`,
+      );
+    return e.BETTER_AUTH_SECRET;
+  }
+  const mode = process.env.NODE_ENV;
+  if ((mode === "development" || mode === "test") && isLocalUrl(e.BETTER_AUTH_URL))
+    return DEV_SECRET;
+  throw new Error("BETTER_AUTH_SECRET is required (openssl rand -base64 32)");
+}
+
+export function createAuth() {
+  const e = env();
+  const adminEmails = parseAdminEmails(e.ADMIN_EMAILS);
+  return betterAuth({
+    appName: "UK Job Crawler",
+    baseURL: e.BETTER_AUTH_URL,
+    secret: authSecret(),
+    database: prismaAdapter(getDb(), { provider: "postgresql" }),
+    socialProviders: isGoogleConfigured()
+      ? { google: { clientId: e.GOOGLE_CLIENT_ID!, clientSecret: e.GOOGLE_CLIENT_SECRET! } }
+      : {},
+    user: {
+      additionalFields: {
+        role: { type: "string", required: false, defaultValue: "user", input: false },
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => ({
+            data: { ...user, role: resolveRole(user, adminEmails) },
+          }),
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            const db = getDb();
+            const user = await db.user.findUnique({ where: { id: session.userId } });
+            if (user) {
+              const role = resolveRole(user, parseAdminEmails(env().ADMIN_EMAILS));
+              if (role !== user.role)
+                await db.user.update({ where: { id: user.id }, data: { role } });
+            }
+            return { data: session };
+          },
+        },
+      },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+const g = globalThis as unknown as { __ujcAuth?: Auth };
+
+export function getAuth(): Auth {
+  g.__ujcAuth ??= createAuth();
+  return g.__ujcAuth;
+}
+
+export function resetAuth(): void {
+  g.__ujcAuth = undefined;
+}
+
+export async function getSessionUser(headers: Headers): Promise<SessionUser | null> {
+  try {
+    const session = await getAuth().api.getSession({ headers });
+    if (!session) return null;
+    const { user } = session;
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      image: user.image ?? null,
+      role: resolveRole(user, env().ADMIN_EMAILS),
+    };
+  } catch (err) {
+    console.error(
+      "auth: could not read the session:",
+      err instanceof Error ? err.message : "error",
+    );
+    return null;
+  }
+}

@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
   transpilePackages: ["@ujc/core"],
   serverExternalPackages: ["bullmq"],
+  experimental: { authInterrupts: true },
 };
 
 export default nextConfig;

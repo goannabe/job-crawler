@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { isUkLocation } from "../normalize/location";
 import { htmlToText } from "../normalize/text";
 import type { RemoteType, SalaryPeriod } from "../types";
 import { chunk, type SourceAdapter } from "./types";
@@ -8,7 +7,6 @@ const configSchema = z.object({
   site: z.string().min(1),
   companyName: z.string().optional(),
   instance: z.enum(["global", "eu"]).default("global"),
-  ukOnly: z.boolean().default(true),
 });
 type Config = z.infer<typeof configSchema>;
 
@@ -50,12 +48,12 @@ export const leverAdapter: SourceAdapter<Config> = {
   label: "Lever job board",
   description: "Public JSON postings API used by many companies. No key needed.",
   requiredEnv: [],
+  ukBoard: false,
   configSchema,
   exampleConfig: {
     site: "octoenergy",
     companyName: "Octopus Energy",
     instance: "global",
-    ukOnly: true,
   },
 
   async *crawl(config, { http, log }) {
@@ -73,7 +71,6 @@ export const leverAdapter: SourceAdapter<Config> = {
     const p = payload as LeverPosting;
     const location = p.categories?.location ?? null;
     const all = p.categories?.allLocations ?? [];
-    if (config.ukOnly && p.country !== "GB" && !isUkLocation(location, all)) return null;
 
     const lists = (p.lists ?? []).map(
       (l) => `${l.text ?? ""}\n${l.content ? htmlToText(`<ul>${l.content}</ul>`) : ""}`,
@@ -89,6 +86,7 @@ export const leverAdapter: SourceAdapter<Config> = {
       company: config.companyName ?? config.site,
       locationRaw: location,
       locationHints: all.filter((l) => l !== location),
+      countryCode: p.country ?? null,
       remote: workplace(p.workplaceType),
       employmentRaw: p.categories?.commitment ?? null,
       salary: p.salaryRange

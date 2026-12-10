@@ -1,15 +1,16 @@
+import { APP_CONFIG } from "./config";
 import { getAdapter } from "./adapters";
 import { getDb, Prisma, type Source } from "./db";
 import { env } from "./env";
 import { PoliteHttp } from "./http";
-import { normalizeDraft, sha1 } from "./normalize";
+import { enabledProviderTypes, getCrawlSettings } from "./services/crawl-settings";
+import { claimAllowance, getUsage, remainingToday } from "./services/usage";
+import { isUkJob, normalizeDraft, sha1 } from "./normalize";
 import { getQueue, QUEUES, type FetchJobData, type ProcessJobData } from "./queue";
-import type { NormalizedJob } from "./types";
+import type { NormalizedJob, RawRecord } from "./types";
 
 type Log = (msg: string) => void;
 const defaultLog: Log = (m) => console.log(m);
-
-export const STALE_RUN_MS = 2 * 60 * 60 * 1000;
 
 export async function enqueueCrawl(
   sourceId: number,
@@ -20,7 +21,7 @@ export async function enqueueCrawl(
     where: {
       sourceId,
       status: { in: ["queued", "running"] },
-      createdAt: { gt: new Date(Date.now() - STALE_RUN_MS) },
+      createdAt: { gt: new Date(Date.now() - APP_CONFIG.crawl.staleRunMs) },
     },
     select: { id: true },
   });
@@ -35,10 +36,21 @@ export async function enqueueCrawl(
   return { runId: run.id, alreadyActive: false };
 }
 
-export async function enqueueAllEnabled(trigger = "schedule", skipIfCrawledWithinMinutes = 0) {
+export async function enqueueAllEnabled(
+  trigger = "schedule",
+  skipIfCrawledWithinMinutes = 0,
+  log: Log = defaultLog,
+) {
+  const settings = await getCrawlSettings();
+  const usage = await getUsage(settings);
+  const types = enabledProviderTypes(settings).filter((t) => {
+    if (usage[t].remaining > 0) return true;
+    log(`${t}: daily limit of ${usage[t].limit} reached, not enqueued`);
+    return false;
+  });
   const enabled = await getDb().source.findMany({
     where: {
-      enabled: true,
+      type: { in: types },
       ...(skipIfCrawledWithinMinutes > 0
         ? {
             OR: [
@@ -59,6 +71,27 @@ export async function enqueueProcess(runId: number, rawIds: number[]) {
     { runId, rawIds },
     { attempts: 3, backoff: { type: "exponential", delay: 2000 } },
   );
+}
+
+function isAcceptable(
+  adapter: ReturnType<typeof getAdapter>,
+  config: unknown,
+  payload: unknown,
+): boolean {
+  try {
+    const draft = adapter.toDraft(payload, config as never);
+    if (!draft || !draft.url || !draft.title) return false;
+    return isUkJob(
+      {
+        locationRaw: draft.locationRaw,
+        locationHints: draft.locationHints,
+        countryCode: draft.countryCode,
+      },
+      adapter.ukBoard,
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function runFetch(
@@ -99,43 +132,80 @@ export async function runFetch(
         `Missing env var(s): ${missing.join(", ")}. Add them to .env — see SERVERS.md.`,
       );
     const config = adapter.configSchema.parse(source.config);
+    const settings = await getCrawlSettings();
+    const budget = await remainingToday(source.type);
+    if (budget <= 0) {
+      await db.crawlRun.update({
+        where: { id: runId },
+        data: { status: "succeeded", finishedAt: new Date(), limitReached: true },
+      });
+      log(`[run ${runId}] ${source.key}: daily ${source.type} limit reached, skipped`);
+      return { fetched: 0, newOrChanged: 0 };
+    }
+    let limitReached = false;
     const http = new PoliteHttp({
       userAgent: e.CRAWLER_USER_AGENT,
       minDelayMs: e.CRAWLER_MIN_DELAY_MS,
     });
 
-    let fetched = 0;
+    const accepted = new Set<string>();
+    const rejected = new Set<string>();
     let newOrChanged = 0;
-    for await (const batch of adapter.crawl(config, { http, env: e, log })) {
-      const unique = [...new Map(batch.map((r) => [r.sourceJobId, r])).values()];
-      if (!unique.length) continue;
+    const crawlCtx = {
+      http,
+      env: e,
+      log,
+      settings,
+      budget,
+      markLimitReached: () => {
+        limitReached = true;
+      },
+    };
+    for await (const batch of adapter.crawl(config, crawlCtx)) {
+      const fresh = new Map<string, RawRecord>();
+      for (const r of batch) {
+        if (accepted.has(r.sourceJobId) || rejected.has(r.sourceJobId) || fresh.has(r.sourceJobId))
+          continue;
+        if (isAcceptable(adapter, config, r.payload)) fresh.set(r.sourceJobId, r);
+        else rejected.add(r.sourceJobId);
+      }
+      if (!fresh.size) continue;
 
-      const inserted = await db.rawJob.createManyAndReturn({
-        data: unique.map((r) => ({
-          sourceId,
-          crawlRunId: runId,
-          sourceJobId: r.sourceJobId,
-          contentHash: sha1(r.hashInput ?? r.payload),
-          payload: r.payload as Prisma.InputJsonValue,
-        })),
-        skipDuplicates: true,
-        select: { id: true },
-      });
+      const claimed = await claimAllowance(runId, source.type, fresh.size);
+      const unique = [...fresh.values()].slice(0, claimed);
+      const cut = claimed < fresh.size;
+      if (cut) limitReached = true;
 
-      await db.job.updateMany({
-        where: { sourceId, sourceJobId: { in: unique.map((r) => r.sourceJobId) } },
-        data: { lastSeenAt: new Date() },
-      });
+      if (unique.length) {
+        for (const r of unique) accepted.add(r.sourceJobId);
+        const inserted = await db.rawJob.createManyAndReturn({
+          data: unique.map((r) => ({
+            sourceId,
+            crawlRunId: runId,
+            sourceJobId: r.sourceJobId,
+            contentHash: sha1(r.hashInput ?? r.payload),
+            payload: r.payload as Prisma.InputJsonValue,
+          })),
+          skipDuplicates: true,
+          select: { id: true },
+        });
 
-      fetched += unique.length;
-      newOrChanged += inserted.length;
-      await db.crawlRun.update({ where: { id: runId }, data: { fetched, newOrChanged } });
-      if (inserted.length) await onNewRaw(inserted.map((r) => Number(r.id)));
+        await db.job.updateMany({
+          where: { sourceId, sourceJobId: { in: unique.map((r) => r.sourceJobId) } },
+          data: { lastSeenAt: new Date() },
+        });
+
+        newOrChanged += inserted.length;
+        await db.crawlRun.update({ where: { id: runId }, data: { newOrChanged } });
+        if (inserted.length) await onNewRaw(inserted.map((r) => Number(r.id)));
+      }
+      if (cut) break;
     }
+    const fetched = accepted.size;
 
     await db.crawlRun.update({
       where: { id: runId },
-      data: { status: "succeeded", finishedAt: new Date() },
+      data: { status: "succeeded", finishedAt: new Date(), limitReached },
     });
     await db.source.update({ where: { id: sourceId }, data: { lastCrawledAt: new Date() } });
     log(`[run ${runId}] ${source.key}: fetched ${fetched}, new/changed ${newOrChanged}`);
@@ -177,12 +247,27 @@ async function upsertJob(
   });
 }
 
+export interface RejectedRaw {
+  sourceKey: string;
+  sourceJobId: string;
+  title: string | null;
+  location: string | null;
+  reason: "no_draft" | "not_uk";
+  hadJob: boolean;
+}
+
+export interface ProcessOptions {
+  dryRun?: boolean;
+}
+
 export async function processRawBatch(
   runId: number | null,
   rawIds: number[],
   log: Log = defaultLog,
+  opts: ProcessOptions = {},
 ) {
   const db = getDb();
+  const dryRun = opts.dryRun ?? false;
   const rows = await db.rawJob.findMany({
     where: { id: { in: rawIds.map((id) => BigInt(id)) } },
     include: { source: true },
@@ -197,17 +282,43 @@ export async function processRawBatch(
 
   let processed = 0;
   let skipped = 0;
+  const rejected: RejectedRaw[] = [];
   for (const raw of rows) {
     const source = raw.source;
     try {
-      const draft = getAdapter(source.type).toDraft(raw.payload, configFor(source));
-      if (!draft || !draft.url || !draft.title) {
-        await db.job.deleteMany({ where: { sourceId: source.id, sourceJobId: raw.sourceJobId } });
+      const adapter = getAdapter(source.type);
+      const draft = adapter.toDraft(raw.payload, configFor(source));
+      const invalid = !draft || !draft.url || !draft.title;
+      const notUk =
+        !invalid &&
+        !isUkJob(
+          {
+            locationRaw: draft.locationRaw,
+            locationHints: draft.locationHints,
+            countryCode: draft.countryCode,
+          },
+          adapter.ukBoard,
+        );
+      if (invalid || notUk) {
+        const where = { sourceId: source.id, sourceJobId: raw.sourceJobId };
+        const hadJob = dryRun
+          ? (await db.job.count({ where })) > 0
+          : (await db.job.deleteMany({ where })).count > 0;
+        rejected.push({
+          sourceKey: source.key,
+          sourceJobId: raw.sourceJobId,
+          title: draft?.title ?? null,
+          location: draft?.locationRaw ?? draft?.locationHints?.[0] ?? null,
+          reason: invalid ? "no_draft" : "not_uk",
+          hadJob,
+        });
         skipped++;
         continue;
       }
-      const job = normalizeDraft({ ...draft, sourceJobId: raw.sourceJobId });
-      await upsertJob(db, source.id, Number(raw.id), job);
+      if (!dryRun) {
+        const job = normalizeDraft({ ...draft, sourceJobId: raw.sourceJobId });
+        await upsertJob(db, source.id, Number(raw.id), job);
+      }
       processed++;
     } catch (err) {
       skipped++;
@@ -215,16 +326,31 @@ export async function processRawBatch(
     }
   }
 
-  if (runId != null) {
+  if (runId != null && !dryRun) {
     await db.crawlRun.update({
       where: { id: runId },
       data: { processed: { increment: processed }, skipped: { increment: skipped } },
     });
   }
-  return { processed, skipped };
+  return { processed, skipped, rejected };
 }
 
-export async function reprocessStored(sourceId?: number, log: Log = defaultLog) {
+export interface ReprocessOptions {
+  dryRun?: boolean;
+}
+
+export interface ReprocessSourceSummary {
+  sourceKey: string;
+  wouldRemove: number;
+  examples: { title: string | null; location: string | null; reason: RejectedRaw["reason"] }[];
+}
+
+export async function reprocessStored(
+  sourceId?: number,
+  log: Log = defaultLog,
+  opts: ReprocessOptions = {},
+) {
+  const dryRun = opts.dryRun ?? false;
   const latest = await getDb().$queryRaw<{ id: bigint }[]>`
     SELECT DISTINCT ON (source_id, source_job_id) id
     FROM raw_jobs
@@ -233,13 +359,32 @@ export async function reprocessStored(sourceId?: number, log: Log = defaultLog) 
   const ids = latest.map((r) => Number(r.id));
   let processed = 0;
   let skipped = 0;
+  const perSource = new Map<string, ReprocessSourceSummary>();
   for (let i = 0; i < ids.length; i += 200) {
-    const res = await processRawBatch(null, ids.slice(i, i + 200), log);
+    const res = await processRawBatch(null, ids.slice(i, i + 200), log, { dryRun });
     processed += res.processed;
     skipped += res.skipped;
+    for (const r of res.rejected) {
+      if (!r.hadJob) continue;
+      const entry = perSource.get(r.sourceKey) ?? {
+        sourceKey: r.sourceKey,
+        wouldRemove: 0,
+        examples: [],
+      };
+      entry.wouldRemove++;
+      if (entry.examples.length < 5)
+        entry.examples.push({ title: r.title, location: r.location, reason: r.reason });
+      perSource.set(r.sourceKey, entry);
+    }
   }
-  await cleanupEmptyClusters();
-  return { processed, skipped };
+  const emptyClustersRemoved = dryRun ? 0 : await cleanupEmptyClusters();
+  return {
+    processed,
+    skipped,
+    dryRun,
+    emptyClustersRemoved,
+    removed: [...perSource.values()].sort((a, b) => a.sourceKey.localeCompare(b.sourceKey)),
+  };
 }
 
 export async function cleanupEmptyClusters(): Promise<number> {

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getCluster } from "@ujc/core/queries";
-import { Badge, SourceBadge } from "@/components/ui";
+import { getJob } from "@ujc/core/services";
+import { ListingGroups } from "@/components/listing-groups";
+import { Badge } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, timeAgo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function JobPage({ params }: { params: Promise<{ clusterId: string }> }) {
   const { clusterId } = await params;
   if (!/^\d+$/.test(clusterId)) notFound();
-  const cluster = await getCluster(Number(clusterId));
-  if (!cluster || cluster.jobs.length === 0) notFound();
+  const cluster = await getJob(Number(clusterId));
+  if (!cluster) notFound();
 
   const [main] = cluster.jobs;
   const job = main!;
@@ -45,32 +46,12 @@ export default async function JobPage({ params }: { params: Promise<{ clusterId:
         </p>
       </div>
 
-      <section className="card p-6">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-          Where to apply ({cluster.jobs.length} listing{cluster.jobs.length === 1 ? "" : "s"})
-        </h2>
-        <ul className="mt-3 divide-y divide-gray-100">
-          {cluster.jobs.map((j) => (
-            <li key={j.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <SourceBadge type={j.sourceType} />
-                  <span className="text-sm font-medium text-gray-900">{j.sourceName}</span>
-                </div>
-                <p className="mt-0.5 truncate text-xs text-gray-500">
-                  “{j.title}” · {j.locationRaw ?? "location n/a"}
-                </p>
-              </div>
-              <a href={j.url} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-                View original ↗
-              </a>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3 text-xs text-gray-400">
+      <div className="card p-6">
+        <ListingGroups listings={cluster.jobs} />
+        <p className="mt-4 text-xs text-gray-400">
           Matched by dedupe key: <code>{cluster.dedupeKey}</code>
         </p>
-      </section>
+      </div>
 
       {job.description && (
         <section className="card p-6">

@@ -74,3 +74,6 @@ jobs:
 
       - name: Build web app
         run: npm run build
+
+      - name: Smoke test module graph under plain Node
+        run: npm run smoke

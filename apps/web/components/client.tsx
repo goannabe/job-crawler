@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect } from "react";
 
 export function NavLinks() {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "Jobs" },
-    { href: "/sources", label: "Sources" },
+    { href: "/sources", label: "Crawl settings" },
     { href: "/runs", label: "Crawl runs" },
   ];
   return (
@@ -30,23 +29,6 @@ export function NavLinks() {
         );
       })}
     </nav>
-  );
-}
-
-export function SubmitButton({
-  children,
-  pendingLabel,
-  className = "btn btn-secondary",
-}: {
-  children: ReactNode;
-  pendingLabel?: string;
-  className?: string;
-}) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" disabled={pending} className={className}>
-      {pending ? (pendingLabel ?? "Working…") : children}
-    </button>
   );
 }
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { APP_CONFIG } from "@ujc/core/config";
 import {
   EMPLOYMENT_TYPES,
   REMOTE_TYPES,
@@ -7,9 +8,13 @@ import {
   type RemoteType,
   type SourceType,
 } from "@ujc/core";
-import { getStats, searchJobs, type JobSearchParams } from "@ujc/core/queries";
-import { EmptyState, SourceBadge, Badge } from "@/components/ui";
+import { getStats, searchJobs, type JobSearchParams } from "@ujc/core/services";
+import { JobList, type JobCardData } from "@/components/job-list";
+import { PageSizeSelect } from "@/components/page-size-select";
+import { Pagination } from "@/components/pagination";
+import { EmptyState } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, SOURCE_LABEL, timeAgo } from "@/lib/format";
+import { pageHref, resolvePage, resolvePageSize } from "@/lib/job-list-url";
 
 export const dynamic = "force-dynamic";
 
@@ -27,28 +32,37 @@ function parseParams(sp: SP): JobSearchParams {
     location: one(sp.location),
     remote: pick<RemoteType>(one(sp.remote), REMOTE_TYPES),
     employmentType: pick<EmploymentType>(one(sp.type), EMPLOYMENT_TYPES),
-    sourceType: pick<SourceType>(one(sp.source), SOURCE_TYPES),
-    minSalary: int(one(sp.minSalary)),
+    source: pick<SourceType>(one(sp.source), SOURCE_TYPES),
+    salaryMin: int(one(sp.minSalary)),
     postedWithinDays: int(one(sp.posted)),
     sort: one(sp.sort) === "salary" ? "salary" : "newest",
-    page: int(one(sp.page)) ?? 1,
-    pageSize: 20,
+    page: resolvePage(one(sp.page)),
+    pageSize: resolvePageSize(one(sp.pageSize)),
   };
 }
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const params = parseParams(sp);
-  const [{ results, total }, stats] = await Promise.all([searchJobs(params), getStats()]);
-  const pages = Math.max(1, Math.ceil(total / (params.pageSize ?? 20)));
-
-  const pageHref = (page: number) => {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(sp))
-      if (typeof v === "string" && v && k !== "page") qs.set(k, v);
-    if (page > 1) qs.set("page", String(page));
-    return `/?${qs}`;
-  };
+  const [{ data: results, total, pageSize }, stats] = await Promise.all([
+    searchJobs(params),
+    getStats(),
+  ]);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = params.page ?? 1;
+  const cards: JobCardData[] = results.map((job) => ({
+    clusterId: job.clusterId,
+    title: job.title,
+    company: job.company,
+    place: job.city ?? job.region ?? job.locationRaw,
+    salary: formatSalary(job.salaryMin, job.salaryMax, job.salaryPeriod, job.salaryCurrency),
+    remote: job.remote,
+    employmentType: job.employmentType,
+    snippet: job.snippet,
+    postedAgo: timeAgo(job.postedAt),
+    listingCount: job.listingCount,
+    sources: job.sources,
+  }));
 
   return (
     <div className="space-y-6">
@@ -75,112 +89,34 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         <EmptyState title="No jobs yet">
           Go to{" "}
           <Link href="/sources" className="font-medium text-brand-700 underline">
-            Sources
+            Crawl settings
           </Link>{" "}
-          and press <em>Crawl now</em> on a source (Greenhouse and Lever work without API keys).
+          and press <em>Crawl now</em> (Greenhouse and Lever work without API keys).
         </EmptyState>
-      ) : results.length === 0 ? (
+      ) : total === 0 ? (
         <EmptyState title="No jobs match these filters">
           <Link href="/" className="font-medium text-brand-700 underline">
             Clear filters
           </Link>
         </EmptyState>
+      ) : results.length === 0 ? (
+        <EmptyState title="That page doesn't exist">
+          <Link href={pageHref("/", sp, pages)} className="font-medium text-brand-700 underline">
+            Go to the last page ({pages})
+          </Link>
+        </EmptyState>
       ) : (
         <>
-          <p className="text-sm text-gray-600">
-            {total.toLocaleString()} result{total === 1 ? "" : "s"}
-            {pages > 1 && ` · page ${params.page} of ${pages}`}
-          </p>
-          <ul className="space-y-3">
-            {results.map((job) => {
-              const salary = formatSalary(
-                job.salaryMin,
-                job.salaryMax,
-                job.salaryPeriod,
-                job.salaryCurrency,
-              );
-              const place = job.city ?? job.region ?? job.locationRaw;
-              return (
-                <li
-                  key={job.clusterId}
-                  className="card p-5 transition hover:border-gray-300 hover:shadow-sm"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/jobs/${job.clusterId}`}
-                        className="text-base font-semibold text-gray-900 hover:text-brand-700"
-                      >
-                        {job.title}
-                      </Link>
-                      <p className="mt-0.5 text-sm text-gray-700">
-                        {job.company}
-                        {place && <span className="text-gray-500"> · {place}</span>}
-                      </p>
-                    </div>
-                    {salary && (
-                      <p className="shrink-0 text-sm font-semibold text-gray-900">{salary}</p>
-                    )}
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {REMOTE_LABEL[job.remote] && (
-                      <Badge tone={job.remote === "remote" ? "green" : "gray"}>
-                        {REMOTE_LABEL[job.remote]}
-                      </Badge>
-                    )}
-                    {EMPLOYMENT_LABEL[job.employmentType] && (
-                      <Badge>{EMPLOYMENT_LABEL[job.employmentType]}</Badge>
-                    )}
-                  </div>
-
-                  {job.snippet && (
-                    <p className="mt-3 line-clamp-2 text-sm text-gray-600">{job.snippet}</p>
-                  )}
-
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500">
-                    <span>{timeAgo(job.postedAt)}</span>
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      {job.listings.length > 1
-                        ? `Found on ${job.listings.length} sources:`
-                        : "Source:"}
-                      {job.listings.map((l) => (
-                        <a
-                          key={l.jobId}
-                          href={l.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:opacity-80"
-                          title={`Open on ${l.sourceName}`}
-                        >
-                          <SourceBadge type={l.sourceType}>{l.sourceName}</SourceBadge>
-                        </a>
-                      ))}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {pages > 1 && (
-            <nav className="flex items-center justify-between pt-2">
-              {params.page! > 1 ? (
-                <Link href={pageHref(params.page! - 1)} className="btn btn-secondary">
-                  ← Previous
-                </Link>
-              ) : (
-                <span />
-              )}
-              {params.page! < pages ? (
-                <Link href={pageHref(params.page! + 1)} className="btn btn-secondary">
-                  Next →
-                </Link>
-              ) : (
-                <span />
-              )}
-            </nav>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-gray-600">
+              {total.toLocaleString()} result{total === 1 ? "" : "s"}
+              {pages > 1 && ` · page ${page} of ${pages}`}
+            </p>
+            <PageSizeSelect value={pageSize} params={sp} />
+          </div>
+          <Pagination current={page} total={pages} params={sp} />
+          <JobList jobs={cards} />
+          <Pagination current={page} total={pages} params={sp} />
         </>
       )}
     </div>
@@ -192,6 +128,9 @@ function Filters({ sp }: { sp: SP }) {
   const select = "input pr-8";
   return (
     <form method="GET" action="/" className="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+      {resolvePageSize(one(sp.pageSize)) !== APP_CONFIG.pagination.defaultPageSize && (
+        <input type="hidden" name="pageSize" value={resolvePageSize(one(sp.pageSize))} />
+      )}
       <input
         name="q"
         defaultValue={v("q")}

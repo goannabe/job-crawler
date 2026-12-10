@@ -1,0 +1,158 @@
+import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { buildOpenApiDocument } from "@/lib/api/openapi";
+import { freshLimiter, mockEnv, request } from "./helpers";
+
+type Doc = {
+  openapi: string;
+  paths: Record<
+    string,
+    Record<
+      string,
+      {
+        parameters?: { name: string; required: boolean; schema: Record<string, unknown> }[];
+        security?: unknown[];
+      }
+    >
+  >;
+  components: {
+    schemas: Record<string, Record<string, unknown>>;
+    securitySchemes: Record<string, unknown>;
+  };
+};
+
+let spec: typeof import("@/app/api/v1/openapi.json/route");
+let docs: typeof import("@/app/api/docs/route");
+
+beforeAll(async () => {
+  jest.resetModules();
+  mockEnv();
+  spec = await import("@/app/api/v1/openapi.json/route");
+  docs = await import("@/app/api/docs/route");
+});
+
+beforeEach(async () => {
+  await freshLimiter();
+});
+
+describe("GET /api/v1/openapi.json", () => {
+  it("serves an OpenAPI document with every endpoint", async () => {
+    const res = await spec.GET(request("/api/v1/openapi.json"), undefined);
+    expect(res.status).toBe(200);
+    const doc = (await res.json()) as Doc;
+    expect(doc.openapi).toMatch(/^3\.0/);
+    expect(Object.keys(doc.paths).sort()).toEqual([
+      "/api/v1/crawl/run",
+      "/api/v1/crawl/runs",
+      "/api/v1/crawl/settings",
+      "/api/v1/jobs",
+      "/api/v1/jobs/{clusterId}",
+      "/api/v1/stats",
+    ]);
+  });
+
+  it("derives query parameters from the zod schemas", () => {
+    const doc = buildOpenApiDocument() as unknown as Doc;
+    const params = doc.paths["/api/v1/jobs"]!.get!.parameters!;
+    const byName = Object.fromEntries(params.map((p) => [p.name, p]));
+    expect(Object.keys(byName).sort()).toEqual(
+      [
+        "employmentType",
+        "location",
+        "page",
+        "pageSize",
+        "postedWithinDays",
+        "q",
+        "remote",
+        "salaryMin",
+        "sort",
+        "source",
+      ].sort(),
+    );
+    expect(byName.remote!.schema.enum).toEqual(["onsite", "hybrid", "remote"]);
+    expect(byName.source!.schema.enum).toEqual(["reed", "greenhouse", "lever", "jsonld"]);
+    expect(byName.salaryMin!.schema.type).toBe("integer");
+    expect(byName.q!.required).toBe(false);
+    expect(byName.page!.required).toBe(false);
+  });
+
+  it("marks admin operations as bearer-protected and public ones as open", () => {
+    const doc = buildOpenApiDocument() as unknown as Doc;
+    expect(doc.paths["/api/v1/crawl/settings"]!.patch!.security).toEqual([{ adminToken: [] }]);
+    expect(doc.paths["/api/v1/crawl/run"]!.post!.security).toEqual([{ adminToken: [] }]);
+    expect(doc.paths["/api/v1/jobs"]!.get!.security).toBeUndefined();
+    expect(doc.components.securitySchemes.adminToken).toEqual({ type: "http", scheme: "bearer" });
+  });
+
+  it("describes the settings body from the shared schema, with dates as date-time", () => {
+    const doc = buildOpenApiDocument() as unknown as Doc;
+    const schemas = doc.components.schemas;
+    expect(Object.keys(schemas).sort()).toEqual(
+      [
+        "CrawlRunStarted",
+        "CrawlSettings",
+        "CrawlSettingsPatch",
+        "CrawlSettingsUpdated",
+        "Error",
+        "JobDetail",
+        "JobSearchPage",
+        "RunPage",
+        "Stats",
+      ].sort(),
+    );
+    const props = schemas.CrawlSettings!.properties as Record<string, Record<string, unknown>>;
+    expect(props.updatedAt).toMatchObject({ type: "string", format: "date-time" });
+    expect(Object.keys(props.providers!.properties as object)).toEqual([
+      "reed",
+      "greenhouse",
+      "lever",
+      "jsonld",
+    ]);
+  });
+
+  it("documents per-provider daily limits, read-only usage, skipped providers and the limit flag", () => {
+    const doc = buildOpenApiDocument() as unknown as Doc;
+    const schemas = doc.components.schemas;
+    const text = JSON.stringify(schemas);
+    expect(text).not.toContain("maxResultsPerRun");
+    const settings = schemas.CrawlSettings!.properties as Record<string, Record<string, unknown>>;
+    const limits = settings.limits!.properties as Record<string, Record<string, unknown>>;
+    expect(Object.keys(limits.dailyMaxPerProvider!.properties as object)).toEqual([
+      "reed",
+      "greenhouse",
+      "lever",
+      "jsonld",
+    ]);
+    expect(Object.keys(settings.usage!.properties as object)).toEqual([
+      "reed",
+      "greenhouse",
+      "lever",
+      "jsonld",
+    ]);
+    const patch = schemas.CrawlSettingsPatch!.properties as Record<string, unknown>;
+    expect(patch).not.toHaveProperty("usage");
+    expect(patch).not.toHaveProperty("fixed");
+    expect(Object.keys((schemas.CrawlRunStarted!.properties as object) ?? {})).toContain("skipped");
+    expect(schemas.RunPage).toBeDefined();
+    expect(text).toContain("limitReached");
+    expect(text).toContain("dailyMaxPerProviderCeiling");
+  });
+
+  it("returns 429 once the read limit is spent", async () => {
+    let last: Response | undefined;
+    for (let i = 0; i <= 60; i++) last = await spec.GET(request("/api/v1/openapi.json"), undefined);
+    expect(last!.status).toBe(429);
+  });
+});
+
+describe("GET /api/docs", () => {
+  it("serves an HTML viewer pointing at the spec", async () => {
+    const res = docs.GET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const html = await res.text();
+    expect(html).toContain("/api/v1/openapi.json");
+    expect(html).toContain("@scalar/api-reference@1.87.1/");
+    expect(html).toMatch(/integrity="sha384-[A-Za-z0-9+/]+=*"/);
+    expect(html).toContain('crossorigin="anonymous"');
+  });
+});

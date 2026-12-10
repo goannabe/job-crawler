@@ -1,11 +1,15 @@
 import type { z } from "zod";
 import type { Env } from "../env";
 import type { PoliteHttp } from "../http";
+import type { CrawlSettings } from "../services/crawl-settings";
 import type { JobDraft, RawRecord, SourceType } from "../types";
 
 export interface CrawlContext {
   http: PoliteHttp;
   env: Env;
+  settings: CrawlSettings;
+  budget: number;
+  markLimitReached: () => void;
   log: (msg: string) => void;
 }
 
@@ -14,6 +18,7 @@ export interface SourceAdapter<C = Record<string, unknown>> {
   label: string;
   description: string;
   requiredEnv: (keyof Env)[];
+  ukBoard: boolean;
   configSchema: z.ZodType<C>;
   exampleConfig: C;
   crawl(config: C, ctx: CrawlContext): AsyncIterable<RawRecord[]>;

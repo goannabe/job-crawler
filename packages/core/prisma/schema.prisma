@@ -81,6 +81,7 @@ model CrawlRun {
   newOrChanged Int       @default(0) @map("new_or_changed")
   processed    Int       @default(0)
   skipped      Int       @default(0)
+  limitReached Boolean   @default(false) @map("limit_reached")
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
@@ -163,4 +164,25 @@ model Job {
   @@index([lastSeenAt], map: "jobs_last_seen_idx")
   @@index([postedAt], map: "jobs_posted_idx")
   @@map("jobs")
+}
+
+model CrawlSettings {
+  id                     Int      @id @default(1)
+  searchKeywords         String   @default("software engineer") @map("search_keywords")
+  searchLocation         String?  @map("search_location")
+  searchDistanceMiles    Int?     @map("search_distance_miles")
+  searchPostedWithinDays Int?     @map("search_posted_within_days")
+  dailyMaxReed           Int      @default(200) @map("daily_max_reed")
+  dailyMaxGreenhouse     Int      @default(500) @map("daily_max_greenhouse")
+  dailyMaxLever          Int      @default(500) @map("daily_max_lever")
+  dailyMaxJsonld         Int      @default(200) @map("daily_max_jsonld")
+  scheduleEnabled        Boolean  @default(false) @map("schedule_enabled")
+  scheduleCron           String   @default("0 6 * * 1,4") @map("schedule_cron")
+  providerReed           Boolean  @default(true) @map("provider_reed")
+  providerGreenhouse     Boolean  @default(true) @map("provider_greenhouse")
+  providerLever          Boolean  @default(true) @map("provider_lever")
+  providerJsonld         Boolean  @default(false) @map("provider_jsonld")
+  updatedAt              DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("crawl_settings")
 }

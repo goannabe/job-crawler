@@ -1,7 +1,6 @@
 import * as cheerio from "cheerio";
 import { z } from "zod";
 import { RobotsDisallowedError } from "../http";
-import { isUkLocation } from "../normalize/location";
 import { sha1 } from "../normalize/text";
 import type { RemoteType, SalaryPeriod } from "../types";
 import type { SourceAdapter } from "./types";
@@ -12,7 +11,6 @@ const configSchema = z.object({
   followLinks: z.boolean().default(true),
   linkPattern: z.string().default("job|career|vacanc|position|opening|role"),
   maxPages: z.number().int().min(1).max(500).default(50),
-  ukOnly: z.boolean().default(true),
 });
 type Config = z.infer<typeof configSchema>;
 
@@ -102,6 +100,7 @@ export const jsonLdAdapter: SourceAdapter<Config> = {
   label: "Career page (JSON-LD)",
   description: "Crawls company career pages for schema.org JobPosting data. Respects robots.txt.",
   requiredEnv: [],
+  ukBoard: false,
   configSchema,
   exampleConfig: {
     startUrls: ["https://example.com/careers"],
@@ -109,7 +108,6 @@ export const jsonLdAdapter: SourceAdapter<Config> = {
     followLinks: true,
     linkPattern: "job|career|vacanc|position|opening|role",
     maxPages: 50,
-    ukOnly: true,
   },
 
   async *crawl(config, { http, log }) {
@@ -173,11 +171,6 @@ export const jsonLdAdapter: SourceAdapter<Config> = {
     const loc = locationText(posting);
     const remoteFlag: RemoteType | null =
       str(posting.jobLocationType)?.toUpperCase() === "TELECOMMUTE" ? "remote" : null;
-    const countryIsUk = loc.country
-      ? /^(gb|uk|united kingdom|great britain)$/i.test(loc.country)
-      : false;
-    if (config.ukOnly && !countryIsUk && !isUkLocation(loc.text) && remoteFlag !== "remote")
-      return null;
 
     const org = posting.hiringOrganization as Json | string | undefined;
     const company =
@@ -195,6 +188,7 @@ export const jsonLdAdapter: SourceAdapter<Config> = {
       title: str(posting.title) ?? "Untitled role",
       company,
       locationRaw: loc.text,
+      countryCode: loc.country,
       remote: remoteFlag,
       employmentRaw: asArray(posting.employmentType as string | string[]).join(" ") || null,
       salary: salary(posting),

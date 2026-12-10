@@ -1,4 +1,4 @@
-import { listRuns } from "@ujc/core/queries";
+import { listRuns } from "@ujc/core/services";
 import { AutoRefresh } from "@/components/client";
 import { EmptyState, PageHeader, SourceBadge, StatusBadge } from "@/components/ui";
 import { duration, timeAgo } from "@/lib/format";
@@ -6,7 +6,7 @@ import { duration, timeAgo } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function RunsPage() {
-  const runs = await listRuns(100);
+  const { data: runs } = await listRuns({ pageSize: 50 });
   const active = runs.some(
     (r) =>
       r.status === "queued" ||
@@ -30,7 +30,7 @@ export default async function RunsPage() {
 
       {runs.length === 0 ? (
         <EmptyState title="No crawls yet">
-          Trigger one from the Sources page. Make sure the worker is running (
+          Trigger one from the Crawl settings page. Make sure the worker is running (
           <code>npm run dev</code>).
         </EmptyState>
       ) : (
@@ -62,6 +62,9 @@ export default async function RunsPage() {
                   </td>
                   <td className="max-w-72 px-4 py-3">
                     <StatusBadge status={r.status} />
+                    {r.limitReached && (
+                      <p className="mt-1 text-xs text-amber-700">Stopped at daily limit</p>
+                    )}
                     {r.error && <p className="mt-1 text-xs break-words text-red-600">{r.error}</p>}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.fetched}</td>

@@ -20,6 +20,13 @@ describe("seedSources", () => {
     expect(monzo?.lastCrawledAt).toBeNull();
   });
 
+  it("seeds the Apify source disabled-by-provider-flag with the profile's name", async () => {
+    await seedSources(db());
+    const apify = await db().source.findUniqueOrThrow({ where: { key: "apify" } });
+    expect(apify).toMatchObject({ type: "apify", name: "Apify" });
+    expect((await db().crawlSettings.findFirst())?.providerApify ?? false).toBe(false);
+  });
+
   it("is idempotent", async () => {
     await seedSources(db());
     const again = await seedSources(db());

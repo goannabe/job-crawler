@@ -45,7 +45,7 @@ describe("jobsQuerySchema", () => {
     { remote: "unknown" },
     { remote: "moon" },
     { employmentType: "unknown" },
-    { source: "linkedin" },
+    { source: "bing" },
     { sort: "random" },
     { page: "0" },
     { pageSize: "0" },

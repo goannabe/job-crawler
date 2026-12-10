@@ -67,6 +67,7 @@ export default async function RunsPage() {
                     {r.limitReached && (
                       <p className="mt-1 text-xs text-amber-700">Stopped at daily limit</p>
                     )}
+                    {r.note && <p className="mt-1 text-xs break-words text-amber-700">{r.note}</p>}
                     {r.error && <p className="mt-1 text-xs break-words text-red-600">{r.error}</p>}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.fetched}</td>

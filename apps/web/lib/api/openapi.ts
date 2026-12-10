@@ -330,7 +330,9 @@ export function buildOpenApiDocument(): JsonSchema {
                 "Updated settings. scheduleSync is pending when the row was saved but the scheduler sync failed",
               content: jsonContent(ref("CrawlSettingsUpdated")),
             },
-            "400": errorResponse("Invalid body, for example a bad cron expression"),
+            "400": errorResponse(
+              "Invalid body, for example a bad cron expression, or providers.apify set to true while the Apify connector is not configured (apify_not_configured)",
+            ),
             "401": unauthorized,
             "403": forbidden,
             "429": rateLimited,

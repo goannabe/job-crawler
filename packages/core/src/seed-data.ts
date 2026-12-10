@@ -1,3 +1,4 @@
+import { jobsDefaultProfile } from "./adapters/apify/profiles/jobs-default";
 import type { SourceType } from "./types";
 
 export interface SeedSource {
@@ -13,6 +14,14 @@ export const SEED_SOURCES: SeedSource[] = [
     key: "reed-software",
     name: "Reed – software engineer",
     type: "reed",
+    config: {},
+    enabled: true,
+  },
+
+  {
+    key: "apify",
+    name: jobsDefaultProfile.sourceName,
+    type: "apify",
     config: {},
     enabled: true,
   },

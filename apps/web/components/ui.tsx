@@ -37,6 +37,7 @@ const SOURCE_TONE: Record<SourceType, Tone> = {
   greenhouse: "green",
   lever: "violet",
   jsonld: "amber",
+  apify: "blue",
 };
 
 export function SourceBadge({ type, children }: { type: SourceType; children?: ReactNode }) {

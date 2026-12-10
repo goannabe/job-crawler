@@ -1,4 +1,4 @@
-export const SOURCE_TYPES = ["reed", "greenhouse", "lever", "jsonld"] as const;
+export const SOURCE_TYPES = ["reed", "greenhouse", "lever", "jsonld", "apify"] as const;
 export type SourceType = (typeof SOURCE_TYPES)[number];
 
 export const REMOTE_TYPES = ["onsite", "hybrid", "remote", "unknown"] as const;

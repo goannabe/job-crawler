@@ -16,6 +16,7 @@ export interface RunSummary {
   processed: number;
   skipped: number;
   limitReached: boolean;
+  note: string | null;
   error: string | null;
   createdAt: Date;
   startedAt: Date | null;
@@ -54,6 +55,7 @@ export async function listRuns(p: RunListParams = {}): Promise<Page<RunSummary>>
       processed: r.processed,
       skipped: r.skipped,
       limitReached: r.limitReached,
+      note: r.note,
       error: r.error,
       createdAt: r.createdAt,
       startedAt: r.startedAt,

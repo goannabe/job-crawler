@@ -18,6 +18,8 @@ interface Settings {
   fixed: { dailyMaxPerProviderCeiling: number };
   schedule: { enabled: boolean; cron: string; timezone: string };
   providers: Record<SourceType, boolean>;
+  apifyConfigured: boolean;
+  apifySpend: { usedUsd: number | null; budgetUsd: number; month: string };
 }
 
 const toNumberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -147,7 +149,9 @@ export function CrawlSettingsForm() {
   return (
     <form onSubmit={save} className="card space-y-6 p-5">
       <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-semibold text-gray-900">Search filter (Reed)</legend>
+        <legend className="mb-2 text-sm font-semibold text-gray-900">
+          Search filter (Reed and Apify)
+        </legend>
         <label className={`${label} sm:col-span-2`}>
           Keywords
           <input
@@ -214,18 +218,30 @@ export function CrawlSettingsForm() {
             <label key={type} className="flex items-center gap-2 text-sm text-gray-700">
               <input
                 type="checkbox"
+                disabled={
+                  type === "apify" && !settings.apifyConfigured && !settings.providers.apify
+                }
                 checked={settings.providers[type]}
                 onChange={(e) =>
                   patch((s) => ({ ...s, providers: { ...s.providers, [type]: e.target.checked } }))
                 }
               />
               {SOURCE_LABEL[type]}
+              {type === "apify" && !settings.apifyConfigured && (
+                <span className="text-xs text-gray-500">(not configured)</span>
+              )}
             </label>
           ))}
         </div>
         <p className="text-xs text-gray-500">
-          Only Reed uses the search filter. Greenhouse, Lever and JSON-LD crawl their fixed company
-          boards and are just switched on or off.
+          Reed and Apify use the search filter. Greenhouse, Lever and JSON-LD crawl their fixed
+          company boards and are just switched on or off. Apify is a paid source and needs{" "}
+          <code>APIFY_TOKEN</code> and <code>APIFY_ACTOR_ID</code> on the server.
+        </p>
+        <p className="text-xs text-gray-700" data-testid="apify-spend">
+          {settings.apifySpend.usedUsd === null
+            ? `Apify: usage unavailable (Redis unreachable), budget $${settings.apifySpend.budgetUsd.toFixed(2)} per month`
+            : `Apify: $${settings.apifySpend.usedUsd.toFixed(2)} of $${settings.apifySpend.budgetUsd.toFixed(2)} used this month`}
         </p>
       </fieldset>
 
@@ -241,6 +257,7 @@ export function CrawlSettingsForm() {
               className="input w-28"
               type="number"
               min={1}
+              disabled={type === "apify" && !settings.apifyConfigured}
               max={settings.fixed.dailyMaxPerProviderCeiling}
               value={settings.limits.dailyMaxPerProvider[type]}
               onChange={(e) =>

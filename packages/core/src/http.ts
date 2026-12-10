@@ -1,5 +1,6 @@
 import robotsParser from "robots-parser";
 import { APP_CONFIG } from "./config";
+import { LocalThrottle, type HostThrottle } from "./throttle";
 
 type Robot = ReturnType<typeof robotsParser>;
 
@@ -26,15 +27,18 @@ export interface PoliteHttpOptions {
   minDelayMs: number;
   maxRetries?: number;
   timeoutMs?: number;
+  throttle?: HostThrottle;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class PoliteHttp {
-  private nextSlot = new Map<string, number>();
+  private readonly limiter: HostThrottle;
   private robots = new Map<string, Promise<Robot | null>>();
 
-  constructor(private readonly opts: PoliteHttpOptions) {}
+  constructor(private readonly opts: PoliteHttpOptions) {
+    this.limiter = opts.throttle ?? new LocalThrottle();
+  }
 
   async getJson<T>(
     url: string,
@@ -82,10 +86,7 @@ export class PoliteHttp {
   }
 
   private async throttle(host: string): Promise<void> {
-    const now = Date.now();
-    const slot = Math.max(now, this.nextSlot.get(host) ?? 0);
-    this.nextSlot.set(host, slot + this.opts.minDelayMs);
-    if (slot > now) await sleep(slot - now);
+    await this.limiter.acquire(host, this.opts.minDelayMs);
   }
 
   private async request(

@@ -76,7 +76,7 @@ describe("GET /api/v1/openapi.json", () => {
       ].sort(),
     );
     expect(byName.remote!.schema.enum).toEqual(["onsite", "hybrid", "remote"]);
-    expect(byName.source!.schema.enum).toEqual(["reed", "greenhouse", "lever", "jsonld"]);
+    expect(byName.source!.schema.enum).toEqual(["reed", "greenhouse", "lever", "jsonld", "apify"]);
     expect(byName.salaryMin!.schema.type).toBe("integer");
     expect(byName.q!.required).toBe(false);
     expect(byName.page!.required).toBe(false);
@@ -134,6 +134,7 @@ describe("GET /api/v1/openapi.json", () => {
       "greenhouse",
       "lever",
       "jsonld",
+      "apify",
     ]);
   });
 
@@ -149,12 +150,14 @@ describe("GET /api/v1/openapi.json", () => {
       "greenhouse",
       "lever",
       "jsonld",
+      "apify",
     ]);
     expect(Object.keys(settings.usage!.properties as object)).toEqual([
       "reed",
       "greenhouse",
       "lever",
       "jsonld",
+      "apify",
     ]);
     const patch = schemas.CrawlSettingsPatch!.properties as Record<string, unknown>;
     expect(patch).not.toHaveProperty("usage");
@@ -163,6 +166,14 @@ describe("GET /api/v1/openapi.json", () => {
     expect(schemas.RunPage).toBeDefined();
     expect(text).toContain("limitReached");
     expect(text).toContain("dailyMaxPerProviderCeiling");
+    expect(Object.keys(settings.apifySpend!.properties as object)).toEqual([
+      "usedUsd",
+      "budgetUsd",
+      "month",
+    ]);
+    expect(settings.apifyConfigured).toMatchObject({ type: "boolean" });
+    expect(patch).not.toHaveProperty("apifySpend");
+    expect(patch).not.toHaveProperty("apifyConfigured");
   });
 
   it("returns 429 once the read limit is spent", async () => {

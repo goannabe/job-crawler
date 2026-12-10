@@ -50,7 +50,7 @@ export const leverPayload = (over: Record<string, unknown> = {}) => ({
 
 export async function createSource(
   key: string,
-  type: "greenhouse" | "lever" | "reed" | "jsonld",
+  type: "greenhouse" | "lever" | "reed" | "jsonld" | "apify",
   config: Record<string, unknown>,
 ) {
   return db().source.create({

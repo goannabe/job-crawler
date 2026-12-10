@@ -3,6 +3,8 @@ import { getAdapter } from "./adapters";
 import { getDb, Prisma, type Source } from "./db";
 import { env } from "./env";
 import { PoliteHttp } from "./http";
+import { withCrawlStartLock } from "./services/crawl-lock";
+import { sharedThrottle } from "./throttle";
 import { enabledProviderTypes, getCrawlSettings } from "./services/crawl-settings";
 import { claimAllowance, getUsage, remainingToday } from "./services/usage";
 import { isUkJob, normalizeDraft, sha1 } from "./normalize";
@@ -12,28 +14,41 @@ import type { NormalizedJob, RawRecord } from "./types";
 type Log = (msg: string) => void;
 const defaultLog: Log = (m) => console.log(m);
 
+export async function dispatchFetch(sourceId: number, runId: number): Promise<void> {
+  await getQueue<FetchJobData>(QUEUES.fetch).add("fetch", { sourceId, runId }, { attempts: 1 });
+}
+
 export async function enqueueCrawl(
   sourceId: number,
   trigger = "manual",
+  dispatch: typeof dispatchFetch = dispatchFetch,
 ): Promise<{ runId: number; alreadyActive: boolean }> {
   const db = getDb();
-  const active = await db.crawlRun.findFirst({
-    where: {
-      sourceId,
-      status: { in: ["queued", "running"] },
-      createdAt: { gt: new Date(Date.now() - APP_CONFIG.crawl.staleRunMs) },
-    },
-    select: { id: true },
+  const found = await withCrawlStartLock(async (tx) => {
+    const active = await tx.crawlRun.findFirst({
+      where: {
+        sourceId,
+        status: { in: ["queued", "running"] },
+        createdAt: { gt: new Date(Date.now() - APP_CONFIG.crawl.staleRunMs) },
+      },
+      select: { id: true },
+    });
+    if (active) return { runId: active.id, alreadyActive: true };
+    const run = await tx.crawlRun.create({ data: { sourceId, trigger }, select: { id: true } });
+    return { runId: run.id, alreadyActive: false };
   });
-  if (active) return { runId: active.id, alreadyActive: true };
-
-  const run = await db.crawlRun.create({ data: { sourceId, trigger }, select: { id: true } });
-  await getQueue<FetchJobData>(QUEUES.fetch).add(
-    "fetch",
-    { sourceId, runId: run.id },
-    { attempts: 1 },
-  );
-  return { runId: run.id, alreadyActive: false };
+  if (!found.alreadyActive) {
+    try {
+      await dispatch(sourceId, found.runId);
+    } catch (err) {
+      await db.crawlRun.updateMany({
+        where: { id: found.runId, status: "queued" },
+        data: { status: "failed", finishedAt: new Date(), error: "could not be queued" },
+      });
+      throw err;
+    }
+  }
+  return found;
 }
 
 export async function enqueueAllEnabled(
@@ -126,6 +141,15 @@ export async function runFetch(
   try {
     const adapter = getAdapter(source.type);
     const e = env();
+    const notConfigured = adapter.notConfiguredReason?.(e);
+    if (notConfigured) {
+      await db.crawlRun.update({
+        where: { id: runId },
+        data: { status: "succeeded", finishedAt: new Date(), note: notConfigured },
+      });
+      log(`[run ${runId}] ${source.key}: skipped, ${notConfigured}`);
+      return { fetched: 0, newOrChanged: 0 };
+    }
     const missing = adapter.requiredEnv.filter((k) => !e[k]);
     if (missing.length)
       throw new Error(
@@ -143,9 +167,11 @@ export async function runFetch(
       return { fetched: 0, newOrChanged: 0 };
     }
     let limitReached = false;
+    let skipNote = null as string | null;
     const http = new PoliteHttp({
       userAgent: e.CRAWLER_USER_AGENT,
       minDelayMs: e.CRAWLER_MIN_DELAY_MS,
+      throttle: sharedThrottle(),
     });
 
     const accepted = new Set<string>();
@@ -157,8 +183,12 @@ export async function runFetch(
       log,
       settings,
       budget,
+      lastCrawledAt: source.lastCrawledAt,
       markLimitReached: () => {
         limitReached = true;
+      },
+      skipRun: (note: string) => {
+        skipNote = note;
       },
     };
     for await (const batch of adapter.crawl(config, crawlCtx)) {
@@ -202,6 +232,15 @@ export async function runFetch(
       if (cut) break;
     }
     const fetched = accepted.size;
+
+    if (skipNote) {
+      await db.crawlRun.update({
+        where: { id: runId },
+        data: { status: "succeeded", finishedAt: new Date(), note: skipNote },
+      });
+      log(`[run ${runId}] ${source.key}: skipped, ${skipNote}`);
+      return { fetched: 0, newOrChanged: 0 };
+    }
 
     await db.crawlRun.update({
       where: { id: runId },

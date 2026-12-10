@@ -99,6 +99,7 @@ function limitFor(
     dailyMaxGreenhouse: number;
     dailyMaxLever: number;
     dailyMaxJsonld: number;
+    dailyMaxApify: number;
   },
   type: SourceType,
 ): number {
@@ -107,6 +108,7 @@ function limitFor(
     greenhouse: row.dailyMaxGreenhouse,
     lever: row.dailyMaxLever,
     jsonld: row.dailyMaxJsonld,
+    apify: row.dailyMaxApify,
   }[type];
 }
 

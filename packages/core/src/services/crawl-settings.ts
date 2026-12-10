@@ -95,6 +95,7 @@ export function rowToSettings(row: CrawlSettingsRow): CrawlSettings {
         greenhouse: row.dailyMaxGreenhouse,
         lever: row.dailyMaxLever,
         jsonld: row.dailyMaxJsonld,
+        apify: row.dailyMaxApify,
       },
     },
     schedule: { enabled: row.scheduleEnabled, cron: row.scheduleCron, timezone: SCHEDULE_TIMEZONE },
@@ -103,6 +104,7 @@ export function rowToSettings(row: CrawlSettingsRow): CrawlSettings {
       greenhouse: row.providerGreenhouse,
       lever: row.providerLever,
       jsonld: row.providerJsonld,
+      apify: row.providerApify,
     },
     updatedAt: row.updatedAt,
   };
@@ -119,12 +121,14 @@ export function patchToRowUpdate(patch: CrawlSettingsPatch): Prisma.CrawlSetting
     dailyMaxGreenhouse: limits?.dailyMaxPerProvider?.greenhouse,
     dailyMaxLever: limits?.dailyMaxPerProvider?.lever,
     dailyMaxJsonld: limits?.dailyMaxPerProvider?.jsonld,
+    dailyMaxApify: limits?.dailyMaxPerProvider?.apify,
     scheduleEnabled: schedule?.enabled,
     scheduleCron: schedule?.cron,
     providerReed: providers?.reed,
     providerGreenhouse: providers?.greenhouse,
     providerLever: providers?.lever,
     providerJsonld: providers?.jsonld,
+    providerApify: providers?.apify,
     updatedAt: new Date(),
   };
 }

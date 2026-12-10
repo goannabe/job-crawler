@@ -2,7 +2,7 @@
 
 **One place to search UK tech jobs, gathered from many job sites, with the same job shown only once.**
 
-Job hunting in the UK means checking Reed, LinkedIn and dozens of company careers pages, and seeing the same role over and over. UK Job Crawler collects postings from those sources on a schedule, cleans them into one consistent format (title, company, city, salary, remote, contract type), groups duplicates into a single listing, and serves them through a fast search UI and a public REST API.
+Job hunting in the UK means checking Reed, other job boards and dozens of company careers pages, and seeing the same role over and over. UK Job Crawler collects postings from those sources on a schedule, cleans them into one consistent format (title, company, city, salary, remote, contract type), groups duplicates into a single listing, and serves them through a fast search UI and a public REST API.
 
 It is also a portfolio project: a small but complete SaaS-style app that shows the full path from scraping and data pipelines to auth, payments, CI/CD and Kubernetes.
 
@@ -14,7 +14,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 
 ### For job seekers
 - **Search every source at once.** One mixed list across all sources, filtered by keyword, city/region, remote/hybrid, salary, contract type, how recently it was posted, and source.
-- **See each job once.** The same role posted on Reed, LinkedIn and the company's own careers page appears as one listing, with an "Apply on …" link for each place it was found.
+- **See each job once.** The same role posted on Reed, another job board and the company's own careers page appears as one listing, with an "Apply on …" link for each place it was found.
 - **Consistent details.** Salaries are parsed and annualised (so "£400/day" and "£55k" compare), UK locations are mapped to a city and region, and non-UK roles are filtered out.
 - **Sign in with Google** to save jobs and track applications (saved → applied → interview → offer → rejected, with notes).
 - **Support the project** with a demo subscription or a one-off payment through Stripe (test mode only, no real money; nothing is locked behind payment).
@@ -22,7 +22,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 ### For admins
 - **Manage sources** from the UI: add a company's Greenhouse or Lever board, a Reed keyword search, or any careers page that publishes `JobPosting` structured data; enable, disable, delete, or crawl now.
 - **Watch crawl runs** live: what was fetched, what was new or changed, and any errors.
-- **Control costs:** paid sources (the Apify LinkedIn scraper) have a monthly credit guard and are off by default.
+- **Control costs:** paid sources (the Apify connector) have a monthly credit guard and are off by default.
 
 ### Under the hood
 - **Crawls twice a week** (Mon and Thu, 06:00 UK time) through a Redis-backed job queue, politely: identified user agent, per-site rate limits, retries with backoff, robots.txt respected.
@@ -38,7 +38,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 | Lever job boards (Octopus, Spotify, Palantir) | public JSON API | free | ✅ |
 | Reed | official API (key) | free | ✅ |
 | Company careers pages | schema.org `JobPosting` JSON-LD | free | ✅ |
-| LinkedIn | Apify actor `curious_coder/linkedin-jobs-scraper` | ~$0.002 per result, capped | ⬜ planned, off by default |
+| Apify connector | an Apify actor that returns job listings (see [Apify connector](#apify-connector)) | ~$0.002 per result, capped | ✅ off by default |
 
 ## Tech stack
 
@@ -77,7 +77,7 @@ flowchart LR
   worker -->|index| es
 
   worker -->|HTTP| sources[Greenhouse · Lever<br/>Reed · JSON-LD]
-  worker -->|actor run, capped| apify[Apify<br/>LinkedIn jobs]
+  worker -->|actor run, capped| apify[Apify<br/>job listings actor]
 
   api <-->|OAuth| google[Google]
   api <-->|Checkout / Portal| stripe[Stripe test mode]
@@ -346,6 +346,42 @@ Two kinds of settings, kept apart on purpose:
 
 The admin API cannot change anything in `config.ts`. It only validates against it: a daily limit above the ceiling is rejected with `400` naming the limit and the provider, and `GET /api/v1/crawl/settings` returns the read-only value as `fixed.dailyMaxPerProviderCeiling` so the form can show the maximum.
 
+## Apify connector
+
+An optional, paid source that runs an [Apify](https://apify.com) actor and reads the job listings it returns. It is **off by default** and the app works without it.
+
+### Setup
+
+1. Create an Apify account and copy your API token (Apify Console, Settings, Integrations).
+2. Add two variables to `.env`:
+   - `APIFY_TOKEN`: your API token.
+   - `APIFY_ACTOR_ID`: the actor to run, as `owner/actor-name` or `owner~actor-name`.
+3. Run `npm run db:seed` to add the `apify` source, then open **Crawl settings** (`/sources`), tick **Apify** and set its daily limit (default 10 jobs per day).
+
+If either variable is missing, or the actor has no profile (see below), the provider shows as "not configured", cannot be switched on from the UI, and any crawl skips it with a note on the run. Nothing crashes.
+
+### What a run does
+
+The worker starts the actor run through the Apify REST API, polls until it finishes, then reads the run's dataset. It sends your search keywords, your UK search location (or "United Kingdom"), a result limit taken from the day's remaining allowance, and a date window based on the last successful Apify run: 24 hours or less asks for the past 24 hours, up to 7 days the past week, anything older (or no earlier run) the past month. The run is also capped with `maxItems` and a maximum total charge, and always started with 512 MB of memory so its cost is fixed.
+
+### Credit guard
+
+Apify bills per result, so the connector keeps a monthly spend estimate in Redis (`ujc:apify:spend:YYYY-MM`, month in Europe/London, expires after 40 days). The cost model is fixed in `APP_CONFIG` (not editable from the UI): about $0.002 per result and $0.005 per run (a deliberate overestimate: the real start charge at 512 MB is a few hundredths of a cent), against a $4.00 monthly budget.
+
+- Before a run, the worst case for that run (limit x cost per result + run cost) is reserved atomically. If the estimate plus that reservation would go above the budget, the run is not started and is recorded as skipped with a note.
+- After a run, the reservation is replaced by the larger of two figures: the cost Apify reports for the run, and the estimate (results returned, not only the ones kept, times the per-result cost, plus the run cost). The reported figure covers platform usage and may not include the per-result charge, so the estimate acts as a floor. A run that fails after starting is charged at least its worst case.
+- The $4.00 budget leaves $1.00 of margin under Apify's $5 free monthly credit, because the estimate can be off.
+- The settings page shows "Apify: $X.XX of $4.00 used this month", and `GET /api/v1/crawl/settings` returns the same as `apifySpend`.
+- If Redis is down the guard fails closed: the Apify run is skipped.
+
+### Personal data
+
+Listings may include information about the people who posted them. The connector keeps an allow-list of listing fields (id, link, title, company, location, salary, description, posted date, employment type, seniority, workplace type, apply URL) and drops everything else, including any poster name, title, photo or profile link, before anything is written to the database. A second check removes any key that looks personal.
+
+### Adding another actor
+
+To add another actor, add a profile file under `packages/core/src/adapters/apify/profiles/` and register it in `profiles/index.ts`. A profile lists the actor ids it matches, builds the actor's input, maps its output items to a job, names the fields to keep and strip, and can override the cost per result. The actor named in `APIFY_ACTOR_ID` picks the profile; an actor without a profile counts as not configured.
+
 ## Adding a source
 
 Use **Sources → Add a source** in the UI, or add an entry to `packages/core/src/seed-data.ts`:
@@ -368,7 +404,7 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | **M2b** Elasticsearch | future plan: search index beside Postgres, typo tolerance, facet counts | 💤 |
 | **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | 🚧 in review |
 | **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | 🚧 in review |
-| **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, LinkedIn via Apify with a monthly credit guard | ⬜ |
+| **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, Apify connector with a monthly credit guard | 🚧 in review |
 | **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | ⬜ |
 | **M7** CI hardening | coverage on PRs, CodeQL, branch protection | ⬜ |
 | **M8** Docs | screenshots, decisions and trade-offs, demo flow | ⬜ |

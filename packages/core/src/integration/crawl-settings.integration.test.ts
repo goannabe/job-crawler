@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { BadRequestError, ConflictError } from "../errors";
-import type { enqueueCrawl } from "../pipeline";
+import type { dispatchFetch } from "../pipeline";
 import type { SchedulerQueue } from "../schedule";
 import { getCrawlSettings, startManualCrawl, updateCrawlSettings } from "../services";
 import { createSource, db, disconnect, resetDb } from "./helpers";
@@ -24,9 +24,11 @@ describe("crawl settings", () => {
     const settings = await getCrawlSettings();
     expect(settings).toMatchObject({
       search: { keywords: "software engineer", location: null, distanceMiles: null },
-      limits: { dailyMaxPerProvider: { reed: 200, greenhouse: 500, lever: 500, jsonld: 200 } },
+      limits: {
+        dailyMaxPerProvider: { reed: 200, greenhouse: 500, lever: 500, jsonld: 200, apify: 10 },
+      },
       schedule: { enabled: false, cron: "0 6 * * 1,4", timezone: "Europe/London" },
-      providers: { reed: true, greenhouse: true, lever: true, jsonld: false },
+      providers: { reed: true, greenhouse: true, lever: true, jsonld: false, apify: false },
     });
     expect(await db().crawlSettings.count()).toBe(1);
   });
@@ -101,9 +103,7 @@ describe("startManualCrawl", () => {
   const enqueue = (calls: number[] = []) =>
     (async (sourceId: number) => {
       calls.push(sourceId);
-      const run = await db().crawlRun.create({ data: { sourceId, trigger: "manual" } });
-      return { runId: run.id, alreadyActive: false };
-    }) as typeof enqueueCrawl;
+    }) as typeof dispatchFetch;
 
   it("queues one run per source of every enabled provider", async () => {
     const gh = await createSource("greenhouse-a", "greenhouse", {});
@@ -114,6 +114,67 @@ describe("startManualCrawl", () => {
     expect(calls).toEqual([gh.id]);
     expect(runs).toEqual([{ runId: expect.any(Number), sourceKey: "greenhouse-a" }]);
     expect(lever.id).not.toBe(gh.id);
+  });
+
+  it("lets exactly one of several simultaneous starts through", async () => {
+    await createSource("greenhouse-a", "greenhouse", {});
+    await createSource("lever-a", "lever", {});
+    await getCrawlSettings();
+    const calls: number[] = [];
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () => startManualCrawl(enqueue(calls))),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const refused = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(ok).toHaveLength(1);
+    expect(refused).toHaveLength(5);
+    for (const r of refused) {
+      expect(r.reason).toBeInstanceOf(ConflictError);
+      expect(r.reason.code).toBe("crawl_in_progress");
+    }
+    expect(calls).toHaveLength(2);
+    expect(await db().crawlRun.count()).toBe(2);
+  });
+
+  it("gives one 202 and one 409 for two concurrent starts", async () => {
+    await createSource("greenhouse-a", "greenhouse", {});
+    await getCrawlSettings();
+    const [a, b] = await Promise.allSettled([
+      startManualCrawl(enqueue()),
+      startManualCrawl(enqueue()),
+    ]);
+    const statuses = [a, b].map((r) =>
+      r.status === "fulfilled" ? 202 : r.reason instanceof ConflictError ? 409 : 500,
+    );
+    expect(statuses.sort()).toEqual([202, 409]);
+  });
+
+  it("fails only the runs that were never dispatched when a later dispatch throws", async () => {
+    const gh = await createSource("greenhouse-a", "greenhouse", {});
+    const lever = await createSource("lever-a", "lever", {});
+    const dispatched: number[] = [];
+    const flaky = (async (sourceId: number) => {
+      if (sourceId === lever.id) throw new Error("redis down");
+      dispatched.push(sourceId);
+    }) as typeof dispatchFetch;
+    await expect(startManualCrawl(flaky)).rejects.toThrow("redis down");
+    const rows = await db().crawlRun.findMany({ orderBy: { id: "asc" } });
+    expect(dispatched).toEqual([gh.id]);
+    expect(rows.map((r) => [r.sourceId, r.status])).toEqual([
+      [gh.id, "queued"],
+      [lever.id, "failed"],
+    ]);
+  });
+
+  it("marks created runs failed when queueing them throws", async () => {
+    await createSource("greenhouse-a", "greenhouse", {});
+    const boom = (async () => {
+      throw new Error("redis down");
+    }) as typeof dispatchFetch;
+    await expect(startManualCrawl(boom)).rejects.toThrow("redis down");
+    const rows = await db().crawlRun.findMany();
+    expect(rows.map((r) => r.status)).toEqual(["failed"]);
+    await expect(startManualCrawl(enqueue())).resolves.toBeDefined();
   });
 
   it("ignores the legacy sources.enabled flag", async () => {

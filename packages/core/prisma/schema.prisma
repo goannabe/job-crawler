@@ -13,6 +13,7 @@ enum SourceType {
   greenhouse
   lever
   jsonld
+  apify
 
   @@map("source_type")
 }
@@ -82,6 +83,7 @@ model CrawlRun {
   processed    Int       @default(0)
   skipped      Int       @default(0)
   limitReached Boolean   @default(false) @map("limit_reached")
+  note         String?
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
@@ -177,12 +179,14 @@ model CrawlSettings {
   dailyMaxGreenhouse     Int      @default(500) @map("daily_max_greenhouse")
   dailyMaxLever          Int      @default(500) @map("daily_max_lever")
   dailyMaxJsonld         Int      @default(200) @map("daily_max_jsonld")
+  dailyMaxApify          Int      @default(10) @map("daily_max_apify")
   scheduleEnabled        Boolean  @default(false) @map("schedule_enabled")
   scheduleCron           String   @default("0 6 * * 1,4") @map("schedule_cron")
   providerReed           Boolean  @default(true) @map("provider_reed")
   providerGreenhouse     Boolean  @default(true) @map("provider_greenhouse")
   providerLever          Boolean  @default(true) @map("provider_lever")
   providerJsonld         Boolean  @default(false) @map("provider_jsonld")
+  providerApify          Boolean  @default(false) @map("provider_apify")
   updatedAt              DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("crawl_settings")

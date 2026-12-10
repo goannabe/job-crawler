@@ -4,6 +4,7 @@ import type { RawRecord } from "../types";
 const addToQueue = jest.fn(async () => undefined);
 let batches: RawRecord[][] = [];
 let failWith: Error | null = null;
+let skipWith: string | null = null;
 let crawlContext: { settings?: unknown } | null = null;
 
 jest.doMock("../queue", () => ({
@@ -17,8 +18,12 @@ jest.doMock("../adapters", () => {
     ...actual,
     getAdapter: (type: Parameters<typeof actual.getAdapter>[0]) => ({
       ...actual.getAdapter(type),
-      async *crawl(_config: unknown, ctx: { settings?: unknown }) {
+      async *crawl(_config: unknown, ctx: { settings?: unknown; skipRun: (n: string) => void }) {
         crawlContext = ctx;
+        if (skipWith) {
+          ctx.skipRun(skipWith);
+          return;
+        }
         if (failWith) throw failWith;
         for (const b of batches) yield b;
       },
@@ -27,16 +32,19 @@ jest.doMock("../adapters", () => {
 });
 
 import { updateCrawlSettings } from "../services/crawl-settings";
+import { jobsDefaultProfile } from "../adapters/apify/profiles/jobs-default";
 import { createSource, db, disconnect, ghPayload, leverPayload, resetDb, silent } from "./helpers";
 
 let enqueueAllEnabled: typeof import("../pipeline").enqueueAllEnabled;
 let enqueueCrawl: typeof import("../pipeline").enqueueCrawl;
 let processRawBatch: typeof import("../pipeline").processRawBatch;
 let runFetch: typeof import("../pipeline").runFetch;
+let resetEnvCache: typeof import("../env").resetEnvCache;
 
 beforeAll(async () => {
   jest.resetModules();
   ({ enqueueAllEnabled, enqueueCrawl, processRawBatch, runFetch } = await import("../pipeline"));
+  ({ resetEnvCache } = await import("../env"));
 });
 
 const record = (over: Record<string, unknown> = {}) => {
@@ -381,6 +389,30 @@ describe("enqueueCrawl", () => {
     expect(addToQueue).toHaveBeenCalledTimes(1);
   });
 
+  it("marks the run failed and rethrows when dispatching throws", async () => {
+    const source = await createSource("greenhouse-acme", "greenhouse", { boardToken: "acme" });
+    const boom = async () => {
+      throw new Error("redis down");
+    };
+    await expect(enqueueCrawl(source.id, "test", boom)).rejects.toThrow("redis down");
+    const run = await db().crawlRun.findFirstOrThrow();
+    expect(run).toMatchObject({ status: "failed", error: "could not be queued" });
+    const again = await enqueueCrawl(source.id, "test");
+    expect(again.alreadyActive).toBe(false);
+  });
+
+  it("creates one run for simultaneous calls on the same source", async () => {
+    const source = await createSource("greenhouse-acme", "greenhouse", { boardToken: "acme" });
+    await updateCrawlSettings({ providers: { lever: false } });
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => enqueueCrawl(source.id, "test")),
+    );
+    expect(results.filter((r) => !r.alreadyActive)).toHaveLength(1);
+    expect(new Set(results.map((r) => r.runId)).size).toBe(1);
+    expect(await db().crawlRun.count()).toBe(1);
+    expect(addToQueue).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores stale in-flight runs older than two hours", async () => {
     const source = await createSource("greenhouse-acme", "greenhouse", { boardToken: "acme" });
     await db().crawlRun.create({
@@ -433,5 +465,85 @@ describe("enqueueAllEnabled", () => {
     const lever = await db().source.findUniqueOrThrow({ where: { key: "lever-a" } });
     expect(run.sourceId).toBe(lever.id);
     expect(lines.join("\n")).toContain("greenhouse: daily limit of 3 reached");
+  });
+});
+
+describe("runFetch skipping", () => {
+  const saved = { token: process.env.APIFY_TOKEN, actor: process.env.APIFY_ACTOR_ID };
+  beforeEach(async () => {
+    await resetDb();
+    batches = [];
+    failWith = null;
+    skipWith = null;
+    resetEnvCache();
+  });
+  afterAll(async () => {
+    for (const [k, v] of [
+      ["APIFY_TOKEN", saved.token],
+      ["APIFY_ACTOR_ID", saved.actor],
+    ] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetEnvCache();
+    await disconnect();
+  });
+
+  it("records a note and succeeds when the Apify connector is not configured", async () => {
+    delete process.env.APIFY_TOKEN;
+    delete process.env.APIFY_ACTOR_ID;
+    resetEnvCache();
+    const source = await createSource("apify", "apify", {});
+    const run = await db().crawlRun.create({ data: { sourceId: source.id } });
+    const res = await runFetch(source.id, run.id, async () => undefined, silent);
+    expect(res).toEqual({ fetched: 0, newOrChanged: 0 });
+    const done = await db().crawlRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(done.status).toBe("succeeded");
+    expect(done.note).toContain("not configured");
+    expect(done.error).toBeNull();
+    expect(done.fetched).toBe(0);
+    expect(
+      (await db().source.findUniqueOrThrow({ where: { id: source.id } })).lastCrawledAt,
+    ).toBeNull();
+  });
+
+  it("skips an actor that has no profile", async () => {
+    process.env.APIFY_TOKEN = "tok_test";
+    process.env.APIFY_ACTOR_ID = "someone/else";
+    resetEnvCache();
+    const source = await createSource("apify", "apify", {});
+    const run = await db().crawlRun.create({ data: { sourceId: source.id } });
+    await runFetch(source.id, run.id, async () => undefined, silent);
+    const done = await db().crawlRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(done.status).toBe("succeeded");
+    expect(done.note).toContain("no profile for this Apify actor");
+  });
+
+  it("records the adapter's skip note and leaves lastCrawledAt alone", async () => {
+    process.env.APIFY_TOKEN = "tok_test";
+    process.env.APIFY_ACTOR_ID = jobsDefaultProfile.actorIds[0];
+    resetEnvCache();
+    skipWith = "Apify monthly credit guard: over budget";
+    const source = await createSource("apify", "apify", {});
+    const run = await db().crawlRun.create({ data: { sourceId: source.id } });
+    const res = await runFetch(source.id, run.id, async () => undefined, silent);
+    expect(res).toEqual({ fetched: 0, newOrChanged: 0 });
+    const done = await db().crawlRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(done).toMatchObject({ status: "succeeded", note: skipWith, fetched: 0 });
+    expect(
+      (await db().source.findUniqueOrThrow({ where: { id: source.id } })).lastCrawledAt,
+    ).toBeNull();
+  });
+
+  it("hands the adapter the source's last crawl time", async () => {
+    process.env.APIFY_TOKEN = "tok_test";
+    process.env.APIFY_ACTOR_ID = jobsDefaultProfile.actorIds[0];
+    resetEnvCache();
+    const last = new Date("2026-12-09T06:00:00Z");
+    const source = await createSource("apify", "apify", {});
+    await db().source.update({ where: { id: source.id }, data: { lastCrawledAt: last } });
+    const run = await db().crawlRun.create({ data: { sourceId: source.id } });
+    await runFetch(source.id, run.id, async () => undefined, silent);
+    expect((crawlContext as unknown as { lastCrawledAt: Date }).lastCrawledAt).toEqual(last);
   });
 });

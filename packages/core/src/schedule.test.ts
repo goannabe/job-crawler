@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, jest } from "@jest/globals";
 import { SCHEDULER_ID, SCHEDULE_TIMEZONE, syncSchedule, type SchedulerQueue } from "./schedule";
 
@@ -42,5 +44,25 @@ describe("syncSchedule", () => {
       { pattern: "30 7 * * *", tz: SCHEDULE_TIMEZONE },
       { name: SCHEDULER_ID },
     );
+  });
+});
+
+describe("crawl schedule defaults", () => {
+  it("ships off, at 06:00 on Monday and Thursday, in London time", () => {
+    expect(SCHEDULE_TIMEZONE).toBe("Europe/London");
+    const migration = readFileSync(
+      join(__dirname, "../prisma/migrations/20261210121049_crawl_settings/migration.sql"),
+      "utf8",
+    );
+    expect(migration).toContain(`"schedule_enabled" BOOLEAN NOT NULL DEFAULT false`);
+    expect(migration).toContain(`"schedule_cron" TEXT NOT NULL DEFAULT '0 6 * * 1,4'`);
+  });
+
+  it("does not ask BullMQ to run the schedule immediately", async () => {
+    const { queue, upsertJobScheduler } = fakeQueue();
+    await syncSchedule({ enabled: true, cron: "0 6 * * 1,4" }, queue);
+    const [, repeat] = upsertJobScheduler.mock.calls[0]!;
+    expect(repeat).not.toHaveProperty("immediately");
+    expect(repeat).not.toHaveProperty("startDate");
   });
 });

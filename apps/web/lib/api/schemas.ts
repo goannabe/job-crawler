@@ -177,6 +177,10 @@ export const runSchema = z.object({
   limitReached: z.boolean().meta({
     description: "True when the run stopped early because the provider's daily limit was reached",
   }),
+  note: z.string().nullable().meta({
+    description:
+      "Why the run did nothing, e.g. the Apify connector is not configured or the monthly credit guard refused it. The run still counts as succeeded",
+  }),
   error: z.string().nullable(),
   createdAt: z.date(),
   startedAt: z.date().nullable(),
@@ -216,6 +220,23 @@ export const crawlSettingsViewSchema = crawlSettingsSchema.extend({
       description:
         "Read-only. Jobs fetched per provider since 00:00 Europe/London today (runs in progress count what they have fetched so far). Not accepted in PATCH",
     }),
+  apifySpend: z
+    .object({
+      usedUsd: z.number().nullable().meta({
+        description:
+          "Estimated Apify spend this month in USD, from the Redis credit-guard counter. null when Redis is unreachable",
+      }),
+      budgetUsd: z.number(),
+      month: z.string().meta({ description: "Month the counter covers, YYYY-MM in Europe/London" }),
+    })
+    .meta({
+      description:
+        "Read-only. Monthly Apify spend estimate against the fixed budget in config.ts. Not accepted in PATCH",
+    }),
+  apifyConfigured: z.boolean().meta({
+    description:
+      "Read-only. False when APIFY_TOKEN or APIFY_ACTOR_ID is missing or the actor has no profile; the Apify provider then skips its runs",
+  }),
   fixed: z
     .object({
       dailyMaxPerProviderCeiling: z.number().int(),

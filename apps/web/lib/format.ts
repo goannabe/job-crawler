@@ -72,6 +72,7 @@ export const SOURCE_LABEL: Record<SourceType, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   jsonld: "Career page",
+  apify: "Apify",
 };
 
 export function formatMoney(minorUnits: number, currency: string): string {

@@ -12,6 +12,7 @@ const schema = z.object({
 
   REED_API_KEY: optionalSecret,
   APIFY_TOKEN: optionalSecret,
+  APIFY_ACTOR_ID: optionalSecret,
 
   BETTER_AUTH_SECRET: optionalSecret,
   BETTER_AUTH_URL: z.string().trim().min(1).default("http://localhost:3000"),

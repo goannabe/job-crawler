@@ -1,4 +1,5 @@
 import type { SourceType } from "../types";
+import { apifyAdapter } from "./apify";
 import { greenhouseAdapter } from "./greenhouse";
 import { jsonLdAdapter } from "./jsonld";
 import { leverAdapter } from "./lever";
@@ -7,6 +8,7 @@ import type { SourceAdapter } from "./types";
 
 export * from "./types";
 export { extractJobPostings } from "./jsonld";
+export { apifyStatus, APIFY_PROFILES } from "./apify";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry mixes adapters with different config types
 export const adapters: Record<SourceType, SourceAdapter<any>> = {
@@ -14,6 +16,7 @@ export const adapters: Record<SourceType, SourceAdapter<any>> = {
   greenhouse: greenhouseAdapter,
   lever: leverAdapter,
   jsonld: jsonLdAdapter,
+  apify: apifyAdapter,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry mixes adapters with different config types

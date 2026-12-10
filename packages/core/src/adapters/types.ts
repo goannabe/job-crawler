@@ -9,7 +9,9 @@ export interface CrawlContext {
   env: Env;
   settings: CrawlSettings;
   budget: number;
+  lastCrawledAt: Date | null;
   markLimitReached: () => void;
+  skipRun: (note: string) => void;
   log: (msg: string) => void;
 }
 
@@ -19,6 +21,7 @@ export interface SourceAdapter<C = Record<string, unknown>> {
   description: string;
   requiredEnv: (keyof Env)[];
   ukBoard: boolean;
+  notConfiguredReason?(env: Env): string | null;
   configSchema: z.ZodType<C>;
   exampleConfig: C;
   crawl(config: C, ctx: CrawlContext): AsyncIterable<RawRecord[]>;

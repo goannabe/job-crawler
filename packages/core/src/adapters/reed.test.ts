@@ -10,9 +10,11 @@ const settings = (over: Partial<CrawlSettings["search"]> = {}): CrawlSettings =>
     postedWithinDays: null,
     ...over,
   },
-  limits: { dailyMaxPerProvider: { reed: 1000, greenhouse: 500, lever: 500, jsonld: 200 } },
+  limits: {
+    dailyMaxPerProvider: { reed: 1000, greenhouse: 500, lever: 500, jsonld: 200, apify: 10 },
+  },
   schedule: { enabled: false, cron: "0 6 * * 1,4", timezone: "Europe/London" },
-  providers: { reed: true, greenhouse: true, lever: true, jsonld: false },
+  providers: { reed: true, greenhouse: true, lever: true, jsonld: false, apify: false },
   updatedAt: new Date("2026-12-10T00:00:00Z"),
 });
 

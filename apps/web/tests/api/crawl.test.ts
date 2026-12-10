@@ -16,6 +16,8 @@ const updateCrawlSettings = jest.fn<(patch: unknown) => Promise<unknown>>();
 const startManualCrawl = jest.fn<() => Promise<unknown>>();
 const listRuns = jest.fn<(q: unknown) => Promise<unknown>>();
 const getUsage = jest.fn<() => Promise<unknown>>();
+const getApifySpend = jest.fn<() => Promise<unknown>>();
+const envVars: Record<string, string | undefined> = {};
 
 let errors: typeof import("@ujc/core/errors");
 let settings: typeof import("@/app/api/v1/crawl/settings/route");
@@ -25,6 +27,9 @@ let runs: typeof import("@/app/api/v1/crawl/runs/route");
 beforeAll(async () => {
   jest.resetModules();
   mockEnv();
+  jest.doMock("@ujc/core/env", () => ({
+    env: () => ({ BETTER_AUTH_URL: "http://localhost:3000", ...envVars }),
+  }));
   jest.doMock("@ujc/core/services", () => ({
     ...jest.requireActual<object>("@ujc/core/services"),
     getCrawlSettings,
@@ -32,6 +37,7 @@ beforeAll(async () => {
     startManualCrawl,
     listRuns,
     getUsage,
+    getApifySpend,
   }));
   errors = await import("@ujc/core/errors");
   settings = await import("@/app/api/v1/crawl/settings/route");
@@ -45,6 +51,10 @@ beforeEach(async () => {
   for (const m of [getCrawlSettings, updateCrawlSettings, startManualCrawl, listRuns, getUsage])
     m.mockReset();
   getUsage.mockResolvedValue(usage);
+  getApifySpend.mockReset();
+  getApifySpend.mockResolvedValue(apifySpend);
+  delete envVars.APIFY_TOKEN;
+  delete envVars.APIFY_ACTOR_ID;
 });
 
 const sample = {
@@ -54,13 +64,16 @@ const sample = {
     distanceMiles: null,
     postedWithinDays: null,
   },
-  limits: { dailyMaxPerProvider: { reed: 200, greenhouse: 500, lever: 500, jsonld: 200 } },
+  limits: {
+    dailyMaxPerProvider: { reed: 200, greenhouse: 500, lever: 500, jsonld: 200, apify: 10 },
+  },
   schedule: { enabled: false, cron: "0 6 * * 1,4", timezone: "Europe/London" },
-  providers: { reed: true, greenhouse: true, lever: true, jsonld: false },
+  providers: { reed: true, greenhouse: true, lever: true, jsonld: false, apify: false },
   updatedAt: "2026-12-10T12:00:00.000Z",
 };
 
 const fixed = { dailyMaxPerProviderCeiling: 1000 };
+const apifySpend = { usedUsd: 1.25, budgetUsd: 4, month: "2026-12" };
 
 const usageEntry = (limit: number, usedToday: number) => ({
   usedToday,
@@ -73,6 +86,7 @@ const usage = {
   greenhouse: usageEntry(500, 0),
   lever: usageEntry(500, 500),
   jsonld: usageEntry(200, 0),
+  apify: usageEntry(10, 0),
 };
 
 const endpoints = {
@@ -131,7 +145,38 @@ describe("GET /api/v1/crawl/settings", () => {
     getCrawlSettings.mockResolvedValue(sample);
     const res = await settings.GET(admin("/api/v1/crawl/settings"), undefined);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ...sample, usage, fixed });
+    expect(await res.json()).toEqual({
+      ...sample,
+      usage,
+      apifySpend,
+      apifyConfigured: false,
+      fixed,
+    });
+  });
+
+  it("reports the Apify spend estimate and that the connector is configured", async () => {
+    envVars.APIFY_TOKEN = "tok";
+    const { APIFY_PROFILES } = await import("@ujc/core/adapters");
+    envVars.APIFY_ACTOR_ID = APIFY_PROFILES[0]!.actorIds[0];
+    getCrawlSettings.mockResolvedValue(sample);
+    const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
+    expect(body.apifyConfigured).toBe(true);
+    expect(body.apifySpend).toEqual(apifySpend);
+  });
+
+  it("reports not configured for an actor without a profile", async () => {
+    envVars.APIFY_TOKEN = "tok";
+    envVars.APIFY_ACTOR_ID = "someone/else";
+    getCrawlSettings.mockResolvedValue(sample);
+    const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
+    expect(body.apifyConfigured).toBe(false);
+  });
+
+  it("returns a null spend when Redis is unreachable", async () => {
+    getApifySpend.mockResolvedValue({ ...apifySpend, usedUsd: null });
+    getCrawlSettings.mockResolvedValue(sample);
+    const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
+    expect(body.apifySpend.usedUsd).toBeNull();
   });
 
   it("includes read-only usage per provider with the reset time", async () => {
@@ -172,6 +217,52 @@ describe("PATCH /api/v1/crawl/settings", () => {
       search: { location: "Leeds" },
     });
     expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+  });
+
+  it("rejects switching Apify on when it is not configured", async () => {
+    getCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: true } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("apify_not_configured");
+    expect(updateCrawlSettings).not.toHaveBeenCalled();
+  });
+
+  it("rejects switching Apify on for an actor without a profile", async () => {
+    envVars.APIFY_TOKEN = "tok";
+    envVars.APIFY_ACTOR_ID = "someone/else";
+    getCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: true } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("apify_not_configured");
+  });
+
+  it("accepts a full settings save that keeps Apify on while it is not configured", async () => {
+    const stored = { ...sample, providers: { ...sample.providers, apify: true } };
+    getCrawlSettings.mockResolvedValue(stored);
+    updateCrawlSettings.mockResolvedValue(stored);
+    const res = await patch({
+      search: { keywords: "nurse", location: null },
+      limits: sample.limits,
+      providers: stored.providers,
+    });
+    expect(res.status).toBe(200);
+    expect(updateCrawlSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets an admin switch Apify off while it is not configured", async () => {
+    updateCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: false } });
+    expect(res.status).toBe(200);
+    expect(updateCrawlSettings).toHaveBeenCalledWith({ providers: { apify: false } });
+  });
+
+  it("lets an admin switch Apify on when it is configured", async () => {
+    const { APIFY_PROFILES } = await import("@ujc/core/adapters");
+    envVars.APIFY_TOKEN = "tok";
+    envVars.APIFY_ACTOR_ID = APIFY_PROFILES[0]!.actorIds[0];
+    updateCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: true } });
+    expect(res.status).toBe(200);
   });
 
   it("returns 200 with scheduleSync pending when the scheduler sync failed after saving", async () => {

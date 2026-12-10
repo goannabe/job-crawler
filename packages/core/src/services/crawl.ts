@@ -1,7 +1,8 @@
 import { getDb } from "../db";
 import { BadRequestError, ConflictError } from "../errors";
 import { APP_CONFIG } from "../config";
-import { enqueueCrawl } from "../pipeline";
+import { dispatchFetch } from "../pipeline";
+import { withCrawlStartLock } from "./crawl-lock";
 import { enabledProviderTypes, getCrawlSettings } from "./crawl-settings";
 import { getUsage } from "./usage";
 import type { SourceType } from "../types";
@@ -17,8 +18,15 @@ export interface SkippedProvider {
   resetsAt: Date;
 }
 
+async function failUndispatched(runIds: number[]) {
+  await getDb().crawlRun.updateMany({
+    where: { id: { in: runIds }, status: "queued" },
+    data: { status: "failed", finishedAt: new Date(), error: "could not be queued" },
+  });
+}
+
 export async function startManualCrawl(
-  enqueue: typeof enqueueCrawl = enqueueCrawl,
+  dispatch: typeof dispatchFetch = dispatchFetch,
 ): Promise<{ runs: ManualCrawlRun[]; skipped: SkippedProvider[] }> {
   const db = getDb();
   const settings = await getCrawlSettings();
@@ -55,23 +63,39 @@ export async function startManualCrawl(
       "no_providers_enabled",
     );
 
-  const active = await db.crawlRun.findFirst({
-    where: {
-      status: { in: ["queued", "running"] },
-      createdAt: { gt: new Date(Date.now() - APP_CONFIG.crawl.staleRunMs) },
-    },
-    select: { id: true },
+  const created = await withCrawlStartLock(async (tx) => {
+    const active = await tx.crawlRun.findFirst({
+      where: {
+        status: { in: ["queued", "running"] },
+        createdAt: { gt: new Date(Date.now() - APP_CONFIG.crawl.staleRunMs) },
+      },
+      select: { id: true },
+    });
+    if (active)
+      throw new ConflictError(
+        `A crawl is already queued or running (run ${active.id}).`,
+        "crawl_in_progress",
+      );
+    const rows: { runId: number; sourceId: number; sourceKey: string }[] = [];
+    for (const s of sources) {
+      const run = await tx.crawlRun.create({
+        data: { sourceId: s.id, trigger: "manual" },
+        select: { id: true },
+      });
+      rows.push({ runId: run.id, sourceId: s.id, sourceKey: s.key });
+    }
+    return rows;
   });
-  if (active)
-    throw new ConflictError(
-      `A crawl is already queued or running (run ${active.id}).`,
-      "crawl_in_progress",
-    );
 
   const runs: ManualCrawlRun[] = [];
-  for (const s of sources) {
-    const { runId } = await enqueue(s.id, "manual");
-    runs.push({ runId, sourceKey: s.key });
+  for (const [i, r] of created.entries()) {
+    try {
+      await dispatch(r.sourceId, r.runId);
+    } catch (err) {
+      await failUndispatched(created.slice(i).map((u) => u.runId));
+      throw err;
+    }
+    runs.push({ runId: r.runId, sourceKey: r.sourceKey });
   }
   return { runs, skipped };
 }

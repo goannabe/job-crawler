@@ -6,6 +6,7 @@ export * from "./runs";
 export * from "./sources";
 export * from "./stats";
 export * from "./usage";
+export * from "./apify-spend";
 export * from "./roles";
 export * from "./saved-jobs";
 export * from "./billing";

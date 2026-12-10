@@ -17,12 +17,14 @@ const row: Row = {
   dailyMaxGreenhouse: 300,
   dailyMaxLever: 400,
   dailyMaxJsonld: 50,
+  dailyMaxApify: 10,
   scheduleEnabled: true,
   scheduleCron: "0 6 * * 1,4",
   providerReed: true,
   providerGreenhouse: false,
   providerLever: true,
   providerJsonld: false,
+  providerApify: false,
   updatedAt: new Date("2026-12-10T12:00:00Z"),
 };
 
@@ -35,9 +37,11 @@ describe("rowToSettings", () => {
         distanceMiles: 20,
         postedWithinDays: 7,
       },
-      limits: { dailyMaxPerProvider: { reed: 100, greenhouse: 300, lever: 400, jsonld: 50 } },
+      limits: {
+        dailyMaxPerProvider: { reed: 100, greenhouse: 300, lever: 400, jsonld: 50, apify: 10 },
+      },
       schedule: { enabled: true, cron: "0 6 * * 1,4", timezone: "Europe/London" },
-      providers: { reed: true, greenhouse: false, lever: true, jsonld: false },
+      providers: { reed: true, greenhouse: false, lever: true, jsonld: false, apify: false },
       updatedAt: row.updatedAt,
     });
   });
@@ -75,10 +79,10 @@ describe("crawlSettingsPatchSchema", () => {
     ["limit above the ceiling", { limits: { dailyMaxPerProvider: { reed: 1001 } } }],
     ["zero limit", { limits: { dailyMaxPerProvider: { lever: 0 } } }],
     ["fractional limit", { limits: { dailyMaxPerProvider: { lever: 1.5 } } }],
-    ["unknown limit provider", { limits: { dailyMaxPerProvider: { apify: 5 } } }],
+    ["unknown limit provider", { limits: { dailyMaxPerProvider: { bing: 5 } } }],
     ["old global limit", { limits: { maxResultsPerRun: 100 } }],
     ["non-boolean provider", { providers: { reed: "yes" } }],
-    ["unknown provider", { providers: { apify: true } }],
+    ["unknown provider", { providers: { bing: true } }],
     ["keywords too long", { search: { keywords: "x".repeat(201) } }],
   ])("rejects %s", (_name, body) => {
     expect(crawlSettingsPatchSchema.safeParse(body).success).toBe(false);

@@ -18,6 +18,7 @@ import {
   type ProcessJobData,
 } from "@ujc/core/queue";
 import { Worker } from "bullmq";
+import { HEARTBEAT_FILE, startHeartbeat } from "./heartbeat";
 import { initScheduler } from "./startup";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -68,6 +69,14 @@ watch(processWorker);
 watch(schedulerWorker);
 
 async function main() {
+  startHeartbeat(
+    {
+      file: HEARTBEAT_FILE,
+      check: () => getQueue(QUEUES.scheduler).getJobCounts(),
+      log,
+    },
+    15_000,
+  );
   await initScheduler({
     getSettings: getCrawlSettings,
     sync: syncSchedule,

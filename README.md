@@ -184,8 +184,56 @@ apps/worker/              BullMQ workers, scheduler, seed + crawl CLIs
 apps/web/                 Next.js App Router UI
   app/api/v1/             REST endpoints (thin route handlers over the services)
   lib/api/                zod parsing, error format, rate limiting, admin guard, OpenAPI
-docker-compose.yml        Postgres (pgvector) + Redis for local dev
+docker-compose.yml        Postgres (pgvector) + Redis for dev; plus migrate, web and worker for the full stack
+apps/web/Dockerfile       web image (Next.js standalone)
+apps/worker/Dockerfile    worker image (esbuild bundle) and the migrate target
 ```
+
+## Run the full stack in Docker
+
+`npm run dev` stays the way to write code. To run everything the way production would (built images, no hot reload):
+
+```bash
+docker compose up --build
+```
+
+`docker compose up` (the default project) and `npm run dev` are alternatives, not companions. They share port 3000, the same database and the same queues, so do not run both at once.
+
+A `.env` file is optional: without one the stack starts with defaults and no secrets, and the Google, Stripe, Reed and Apify features show as "not configured". If `.env` exists it is passed to `web` and `worker`, so keys you already set for development work in both containers. `DATABASE_URL` and `REDIS_URL` are always overridden to the compose service names. To sign in with Google you need `BETTER_AUTH_SECRET` (and the Google keys) in `.env`; `BETTER_AUTH_URL` defaults to `http://localhost:3000`.
+
+| Service | What it does | Host port |
+|---|---|---|
+| `postgres` | `pgvector/pgvector:pg17`, data in the `pgdata` volume | `5434` (`POSTGRES_HOST_PORT`) |
+| `redis` | `redis:7-alpine`, data in the `redisdata` volume | `6379` (`REDIS_HOST_PORT`) |
+| `migrate` | one-off: `prisma migrate deploy`, then the idempotent source seed, then exits | none |
+| `web` | Next.js standalone server, health check on `/api/health` | `3000` (`WEB_HOST_PORT`) |
+| `worker` | BullMQ workers and scheduler, health check on a heartbeat file | none |
+
+`web` and `worker` wait for `migrate` to finish and for Postgres and Redis to be healthy, so a clean machine needs no extra steps. Every service has a memory limit. No crawl starts by itself: the schedule is off until you turn it on in Crawl settings.
+
+`npm run setup` and `npm run infra:up` still start only `postgres` and `redis`, for development.
+
+To run a second copy next to the dev stack, give it its own project name, ports and container names:
+
+```bash
+POSTGRES_HOST_PORT=55434 REDIS_HOST_PORT=56379 WEB_HOST_PORT=33000 \
+BETTER_AUTH_URL=http://localhost:33000 \
+UJC_POSTGRES_CONTAINER=ujc2-postgres UJC_REDIS_CONTAINER=ujc2-redis \
+docker compose -p ujc2 up --build
+```
+
+`UJC_ENV_FILE` points at a different env file for `web` and `worker` (default `.env`). For `BETTER_AUTH_URL`, a value in your shell or in the root `.env` wins over the one in `UJC_ENV_FILE`.
+
+### Images and GHCR
+
+Both images are built from the repository root: `apps/web/Dockerfile` (Next.js standalone output, about 230 MB) and `apps/worker/Dockerfile` (the worker bundled into one file with esbuild, about 175 MB). The worker Dockerfile also has a `migrate` target used by compose. Both run as a non-root user.
+
+`.github/workflows/docker.yml` builds both images on every pull request without pushing. On a push to `main` it pushes them to GitHub Container Registry with the built-in `GITHUB_TOKEN`:
+
+- `ghcr.io/<owner>/job-crawler-web`
+- `ghcr.io/<owner>/job-crawler-worker`
+
+Each is tagged with the full commit SHA and `latest`. The `migrate` image is not published yet.
 
 ## Database and migrations
 
@@ -405,7 +453,7 @@ Watch for name clashes. The `wise` and `cleo` Greenhouse boards, for example, be
 | **M3** Auth | Google sign-in (Better Auth), user/admin roles, saved jobs with application status | 🚧 in review |
 | **M4** Payments | Stripe Checkout (subscription + one-off), Customer Portal, idempotent webhooks | 🚧 in review |
 | **M5** Worker + Apify | twice-weekly cron, shared Redis rate limit, Apify connector with a monthly credit guard | 🚧 in review |
-| **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | ⬜ |
+| **M6** Docker | web and worker images, full stack with `docker compose up`, images pushed to GHCR | 🚧 in review |
 | **M7** CI hardening | coverage on PRs, CodeQL, branch protection | ⬜ |
 | **M8** Docs | screenshots, decisions and trade-offs, demo flow | ⬜ |
 | **M9** Private cloud | k3s, Helm, HTTPS via cert-manager, Sealed Secrets, ArgoCD, Prometheus + Grafana, backups | ⬜ |

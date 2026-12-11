@@ -18,6 +18,17 @@ export default {
       },
     ],
   },
+  collectCoverageFrom: [
+    "<rootDir>/src/**/*.ts",
+    "!**/*.test.ts",
+    "!**/*.d.ts",
+    "!**/generated/**",
+    "!**/test-support/**",
+    "!**/integration/**",
+  ],
+  coverageDirectory: "<rootDir>/../../coverage/integration",
+  coverageReporters: ["json-summary", "lcov", "text-summary"],
+  coverageThreshold: { global: { statements: 65, branches: 53, functions: 64, lines: 69 } },
   maxWorkers: 1,
   testTimeout: 30000,
 };

@@ -32,7 +32,28 @@ const base = {
   moduleNameMapper: { "^(\\.{1,2}/.*)\\.js$": "$1" },
 };
 
+const COVERAGE_EXCLUDE = [
+  "!**/*.test.{ts,tsx}",
+  "!**/*.d.ts",
+  "!**/generated/**",
+  "!**/node_modules/**",
+  "!**/.next/**",
+  "!**/dist/**",
+  "!**/test-support/**",
+  "!**/integration/**",
+];
+
 const config = {
+  collectCoverageFrom: [
+    "packages/*/src/**/*.ts",
+    "apps/worker/src/**/*.ts",
+    "scripts/lib/**/*.ts",
+    "apps/web/{app,lib,components}/**/*.{ts,tsx}",
+    ...COVERAGE_EXCLUDE,
+  ],
+  coverageDirectory: "<rootDir>/coverage/unit",
+  coverageReporters: ["json-summary", "lcov", "text-summary"],
+  coverageThreshold: { global: { statements: 48, branches: 40, functions: 41, lines: 48 } },
   projects: [
     {
       ...base,
@@ -45,6 +66,12 @@ const config = {
       displayName: "worker",
       rootDir: "<rootDir>/apps/worker",
       transform: { "^.+\\.ts$": swcTransform(), "^.+\\.m?js$": swcTransform() },
+    },
+    {
+      ...base,
+      displayName: "scripts",
+      rootDir: "<rootDir>/scripts",
+      transform: { "^.+\\.ts$": swcTransform() },
     },
     {
       ...base,

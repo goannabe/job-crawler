@@ -135,7 +135,7 @@ describe("GET /api/v1/jobs", () => {
     });
   });
 
-  it("fails open when the rate limit store is down", async () => {
+  it("keeps serving, with the per-instance limiter, when the rate limit store is down", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     const { setRateLimitStore } = await import("@/lib/api/rate-limit");
     setRateLimitStore({
@@ -146,7 +146,7 @@ describe("GET /api/v1/jobs", () => {
     searchJobs.mockResolvedValue(page);
     const res = await jobs.GET(request("/api/v1/jobs"), undefined);
     expect(res.status).toBe(200);
-    expect(res.headers.has("X-RateLimit-Limit")).toBe(false);
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("60");
     jest.restoreAllMocks();
   });
 });

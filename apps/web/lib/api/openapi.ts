@@ -321,7 +321,7 @@ export function buildOpenApiDocument(): JsonSchema {
           tags: ["Crawl (admin)"],
           summary: "Partially update crawl settings",
           description:
-            "Only the fields you send change. Saving the schedule upserts or removes the BullMQ job scheduler immediately. The cron must have 5 fields and run at most hourly; the timezone is fixed to Europe/London.",
+            "Only the fields you send change. Saving the schedule upserts or removes the BullMQ job scheduler immediately. The cron must have 5 fields and run at most hourly; the timezone is fixed to Europe/London. When the server runs with CRAWL_RUNNER=github the schedule is set in the workflow file and sending schedule is rejected with 400 (schedule_managed_by_workflow).",
           security: adminSecurity,
           requestBody: { required: true, content: jsonContent(ref("CrawlSettingsPatch")) },
           responses: {
@@ -331,7 +331,7 @@ export function buildOpenApiDocument(): JsonSchema {
               content: jsonContent(ref("CrawlSettingsUpdated")),
             },
             "400": errorResponse(
-              "Invalid body, for example a bad cron expression, or providers.apify set to true while the Apify connector is not configured (apify_not_configured)",
+              "Invalid body, for example a bad cron expression, providers.apify set to true while the Apify connector is not configured (apify_not_configured), or a schedule change while the schedule is managed by the GitHub workflow (schedule_managed_by_workflow)",
             ),
             "401": unauthorized,
             "403": forbidden,
@@ -343,6 +343,8 @@ export function buildOpenApiDocument(): JsonSchema {
         post: {
           tags: ["Crawl (admin)"],
           summary: "Crawl now with the current settings across every enabled provider",
+          description:
+            "With CRAWL_RUNNER=queue (default) the sources are enqueued for the worker. With CRAWL_RUNNER=github the GitHub Actions crawl workflow is started instead; the response has no run ids and the runs appear on /runs within about a minute.",
           security: adminSecurity,
           responses: {
             "202": {
@@ -357,6 +359,9 @@ export function buildOpenApiDocument(): JsonSchema {
               "A crawl is already queued or running (crawl_in_progress), or every enabled provider has used its daily limit (daily_limit_reached, details lists each provider)",
             ),
             "429": rateLimited,
+            "503": errorResponse(
+              "The queue is unreachable (queue_unavailable), or the GitHub runner is not configured or GitHub rejected the request (github_not_configured, github_dispatch_failed)",
+            ),
           },
         },
       },

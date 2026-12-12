@@ -18,13 +18,11 @@ export async function dispatchFetch(sourceId: number, runId: number): Promise<vo
   await getQueue<FetchJobData>(QUEUES.fetch).add("fetch", { sourceId, runId }, { attempts: 1 });
 }
 
-export async function enqueueCrawl(
+export async function createRunIfIdle(
   sourceId: number,
-  trigger = "manual",
-  dispatch: typeof dispatchFetch = dispatchFetch,
+  trigger: string,
 ): Promise<{ runId: number; alreadyActive: boolean }> {
-  const db = getDb();
-  const found = await withCrawlStartLock(async (tx) => {
+  return withCrawlStartLock(async (tx) => {
     const active = await tx.crawlRun.findFirst({
       where: {
         sourceId,
@@ -37,6 +35,30 @@ export async function enqueueCrawl(
     const run = await tx.crawlRun.create({ data: { sourceId, trigger }, select: { id: true } });
     return { runId: run.id, alreadyActive: false };
   });
+}
+
+export async function expireStaleRuns(now: Date = new Date()): Promise<number> {
+  const res = await getDb().crawlRun.updateMany({
+    where: {
+      status: { in: ["queued", "running"] },
+      createdAt: { lt: new Date(now.getTime() - APP_CONFIG.crawl.staleRunMs) },
+    },
+    data: {
+      status: "failed",
+      finishedAt: now,
+      error: "expired: still queued or running after 2 hours, marked failed",
+    },
+  });
+  return res.count;
+}
+
+export async function enqueueCrawl(
+  sourceId: number,
+  trigger = "manual",
+  dispatch: typeof dispatchFetch = dispatchFetch,
+): Promise<{ runId: number; alreadyActive: boolean }> {
+  const db = getDb();
+  const found = await createRunIfIdle(sourceId, trigger);
   if (!found.alreadyActive) {
     try {
       await dispatch(sourceId, found.runId);

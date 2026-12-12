@@ -511,7 +511,7 @@ export function classifyUk(signals: UkSignals): UkVerdict {
     return "non_uk";
 
   const placeText = scan.replace(FALSE_UK_MARKER_RE, " ").replace(FOREIGN_PLACE_RE, " ");
-  const parsed = parseLocation(placeText);
+  const parsed = parseLocation(placeText, [], { postcodeFallback: false });
   if (collidesWithUkPlace || parsed.city || parsed.region || UK_EXTRA_RE.test(placeText))
     return "uk";
 

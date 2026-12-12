@@ -16,6 +16,12 @@ export const APP_CONFIG = deepFreeze({
     dailyMaxPerProviderCeiling: 1000,
     scheduleTimezone: "Europe/London",
     staleRunMs: 2 * 60 * 60 * 1000,
+    workflowCron: "0 6 * * 1,4",
+    workflowTimezone: "UTC",
+    workflowFile: ".github/workflows/crawl.yml",
+    githubApiBase: "https://api.github.com",
+    githubTimeoutMs: 10_000,
+    githubTrigger: "github-actions",
   },
   rateLimit: {
     windowMs: 60_000,
@@ -23,6 +29,8 @@ export const APP_CONFIG = deepFreeze({
     adminWrite: 10,
     userWrite: 60,
     webhook: 300,
+    redisTimeoutMs: 1_000,
+    redisRetryMs: 30_000,
   },
   http: {
     timeoutMs: 20_000,

@@ -157,7 +157,7 @@ describe("startManualCrawl", () => {
       if (sourceId === lever.id) throw new Error("redis down");
       dispatched.push(sourceId);
     }) as typeof dispatchFetch;
-    await expect(startManualCrawl(flaky)).rejects.toThrow("redis down");
+    await expect(startManualCrawl(flaky)).rejects.toMatchObject({ code: "queue_unavailable" });
     const rows = await db().crawlRun.findMany({ orderBy: { id: "asc" } });
     expect(dispatched).toEqual([gh.id]);
     expect(rows.map((r) => [r.sourceId, r.status])).toEqual([
@@ -171,7 +171,7 @@ describe("startManualCrawl", () => {
     const boom = (async () => {
       throw new Error("redis down");
     }) as typeof dispatchFetch;
-    await expect(startManualCrawl(boom)).rejects.toThrow("redis down");
+    await expect(startManualCrawl(boom)).rejects.toMatchObject({ code: "queue_unavailable" });
     const rows = await db().crawlRun.findMany();
     expect(rows.map((r) => r.status)).toEqual(["failed"]);
     await expect(startManualCrawl(enqueue())).resolves.toBeDefined();

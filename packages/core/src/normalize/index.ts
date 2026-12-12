@@ -6,6 +6,7 @@ import { collapseWhitespace, decodeEntities, htmlToText, sha1 } from "./text";
 
 export * from "./fields";
 export * from "./location";
+export * from "./postcodes";
 export * from "./salary";
 export * from "./text";
 export * from "./uk-policy";

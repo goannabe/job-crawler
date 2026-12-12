@@ -9,6 +9,7 @@
     "./queue": "./src/queue.ts",
     "./adapters": "./src/adapters/index.ts",
     "./pipeline": "./src/pipeline.ts",
+    "./inline": "./src/inline.ts",
     "./services": "./src/services/index.ts",
     "./config": "./src/config.ts",
     "./errors": "./src/errors.ts",

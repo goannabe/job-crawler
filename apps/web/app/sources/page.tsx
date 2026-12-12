@@ -1,9 +1,10 @@
 import { adapters } from "@ujc/core/adapters";
 import { env } from "@ujc/core/env";
-import { listSources } from "@ujc/core/services";
+import { crawlRunner, listSources } from "@ujc/core/services";
 import { CrawlSettingsForm } from "@/components/crawl-settings-form";
 import { Badge, EmptyState, PageHeader, SourceBadge, StatusBadge } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
+import { sourceEnvStatus } from "@/lib/source-env";
 import { requireAdminPage } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +13,9 @@ export default async function SourcesPage() {
   await requireAdminPage("/sources");
   const list = await listSources();
   const e = env();
-  const missingEnv = (type: keyof typeof adapters) =>
-    (adapters[type]?.requiredEnv ?? []).filter((k) => !e[k]);
+  const runner = crawlRunner(e);
+  const envStatus = (type: keyof typeof adapters) =>
+    sourceEnvStatus(type, adapters[type]?.requiredEnv ?? [], e, runner);
 
   return (
     <div className="space-y-8">
@@ -44,7 +46,7 @@ export default async function SourcesPage() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {list.map((s) => {
-                  const missing = missingEnv(s.type);
+                  const { missing, remote } = envStatus(s.type);
                   return (
                     <tr key={s.id}>
                       <td className="px-4 py-3">
@@ -54,6 +56,11 @@ export default async function SourcesPage() {
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <code className="text-xs text-gray-500">{s.key}</code>
+                          {remote && (
+                            <Badge tone="gray" title="Crawls run on GitHub Actions">
+                              key set in GitHub Actions
+                            </Badge>
+                          )}
                           {missing.length > 0 && (
                             <Badge tone="amber" title="Add to .env and restart">
                               needs {missing.join(", ")}

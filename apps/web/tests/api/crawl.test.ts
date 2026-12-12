@@ -14,6 +14,7 @@ import {
 const getCrawlSettings = jest.fn<() => Promise<unknown>>();
 const updateCrawlSettings = jest.fn<(patch: unknown) => Promise<unknown>>();
 const startManualCrawl = jest.fn<() => Promise<unknown>>();
+const requestGithubCrawl = jest.fn<() => Promise<unknown>>();
 const listRuns = jest.fn<(q: unknown) => Promise<unknown>>();
 const getUsage = jest.fn<() => Promise<unknown>>();
 const getApifySpend = jest.fn<() => Promise<unknown>>();
@@ -35,6 +36,7 @@ beforeAll(async () => {
     getCrawlSettings,
     updateCrawlSettings,
     startManualCrawl,
+    requestGithubCrawl,
     listRuns,
     getUsage,
     getApifySpend,
@@ -48,13 +50,21 @@ beforeAll(async () => {
 beforeEach(async () => {
   await freshLimiter();
   state.user = ADMIN_USER;
-  for (const m of [getCrawlSettings, updateCrawlSettings, startManualCrawl, listRuns, getUsage])
+  for (const m of [
+    getCrawlSettings,
+    updateCrawlSettings,
+    startManualCrawl,
+    requestGithubCrawl,
+    listRuns,
+    getUsage,
+  ])
     m.mockReset();
   getUsage.mockResolvedValue(usage);
   getApifySpend.mockReset();
   getApifySpend.mockResolvedValue(apifySpend);
   delete envVars.APIFY_TOKEN;
   delete envVars.APIFY_ACTOR_ID;
+  delete envVars.CRAWL_RUNNER;
 });
 
 const sample = {
@@ -150,7 +160,21 @@ describe("GET /api/v1/crawl/settings", () => {
       usage,
       apifySpend,
       apifyConfigured: false,
+      crawlRunner: "queue",
+      workflowSchedule: null,
       fixed,
+    });
+  });
+
+  it("shows the workflow schedule, read-only, when crawls run on GitHub Actions", async () => {
+    envVars.CRAWL_RUNNER = "github";
+    getCrawlSettings.mockResolvedValue(sample);
+    const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
+    expect(body.crawlRunner).toBe("github");
+    expect(body.workflowSchedule).toEqual({
+      cron: "0 6 * * 1,4",
+      timezone: "UTC",
+      file: ".github/workflows/crawl.yml",
     });
   });
 
@@ -217,6 +241,38 @@ describe("PATCH /api/v1/crawl/settings", () => {
       search: { location: "Leeds" },
     });
     expect(res.headers.get("X-RateLimit-Limit")).toBe("10");
+  });
+
+  it("rejects a schedule change with 400 when the schedule lives in the workflow", async () => {
+    envVars.CRAWL_RUNNER = "github";
+    for (const schedule of [{ enabled: true }, { cron: "0 7 * * *" }]) {
+      const res = await patch({ schedule });
+      expect(res.status).toBe(400);
+      const error = (await res.json()).error;
+      expect(error.code).toBe("schedule_managed_by_workflow");
+      expect(error.message).toContain(".github/workflows/crawl.yml");
+    }
+    expect(updateCrawlSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps the other settings editable when the schedule lives in the workflow", async () => {
+    envVars.CRAWL_RUNNER = "github";
+    updateCrawlSettings.mockResolvedValue({ ...sample, scheduleSync: "ok" });
+    const res = await patch({
+      search: { keywords: "nurse" },
+      limits: { dailyMaxPerProvider: { reed: 50 } },
+      providers: { lever: false },
+    });
+    expect(res.status).toBe(200);
+    expect(updateCrawlSettings).toHaveBeenCalledTimes(1);
+    expect((await res.json()).crawlRunner).toBe("github");
+  });
+
+  it("still accepts a schedule change with the queue runner", async () => {
+    envVars.CRAWL_RUNNER = "queue";
+    updateCrawlSettings.mockResolvedValue({ ...sample, scheduleSync: "ok" });
+    const res = await patch({ schedule: { enabled: true } });
+    expect(res.status).toBe(200);
   });
 
   it("rejects switching Apify on when it is not configured", async () => {
@@ -350,6 +406,8 @@ describe("POST /api/v1/crawl/run", () => {
     const res = await post();
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({
+      runner: "queue",
+      message: "Queued 2 crawl(s). Watch them on the Runs page.",
       runIds: [11, 12],
       runs: [
         { runId: 11, sourceKey: "reed-software" },
@@ -409,6 +467,62 @@ describe("POST /api/v1/crawl/run", () => {
     const res = await post();
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe("no_providers_enabled");
+  });
+
+  it("returns 503 when the queue is unreachable", async () => {
+    startManualCrawl.mockRejectedValue(
+      new errors.ServiceUnavailableError("queue down", "queue_unavailable"),
+    );
+    const res = await post();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("queue_unavailable");
+  });
+
+  describe("with CRAWL_RUNNER=github", () => {
+    beforeEach(() => {
+      envVars.CRAWL_RUNNER = "github";
+    });
+
+    it("requests the workflow instead of queueing and tells the admin where to look", async () => {
+      requestGithubCrawl.mockResolvedValue({ skipped: [], message: "Crawl requested on GitHub." });
+      const res = await post();
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({
+        runner: "github",
+        runIds: [],
+        runs: [],
+        skipped: [],
+        message: "Crawl requested on GitHub.",
+      });
+      expect(startManualCrawl).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when a crawl is already queued or running", async () => {
+      requestGithubCrawl.mockRejectedValue(
+        new errors.ConflictError("A crawl is already queued or running", "crawl_in_progress"),
+      );
+      const res = await post();
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("crawl_in_progress");
+    });
+
+    it("returns 503 when the token or repository is missing", async () => {
+      requestGithubCrawl.mockRejectedValue(
+        new errors.ServiceUnavailableError("not configured", "github_not_configured"),
+      );
+      const res = await post();
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("github_not_configured");
+    });
+
+    it("returns 503 when GitHub rejects the request", async () => {
+      requestGithubCrawl.mockRejectedValue(
+        new errors.ServiceUnavailableError("GitHub refused (HTTP 401)", "github_dispatch_failed"),
+      );
+      const res = await post();
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("github_dispatch_failed");
+    });
   });
 
   it("returns 429 after 10 writes", async () => {

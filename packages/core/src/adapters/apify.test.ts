@@ -4,6 +4,7 @@ import { parseEnv } from "../env";
 import { isUkJob } from "../normalize";
 import {
   MemorySpendStore,
+  RedisSpendStore,
   londonMonth,
   spendKey,
   toMicro,
@@ -655,6 +656,30 @@ describe("credit guard", () => {
     await h.run();
     expect(h.skips[0]).toContain("credit guard unavailable");
     expect(h.fake.calls).toHaveLength(0);
+  });
+
+  it("refuses to run, without any Apify request, when Redis cannot be reached", async () => {
+    const unreachable = new RedisSpendStore(async () => {
+      throw new Error("redis connection timed out after 1000ms");
+    });
+    const h = harness({ store: unreachable });
+    expect(await h.run()).toEqual([]);
+    expect(h.fake.calls).toHaveLength(0);
+    expect(h.skips).toHaveLength(1);
+    expect(h.skips[0]).toMatch(/credit guard unavailable.*run not started/);
+  });
+
+  it("refuses to run when a Redis command fails after connecting", async () => {
+    const flaky = new RedisSpendStore(async () => ({
+      eval: async () => {
+        throw new Error("ECONNRESET");
+      },
+      get: async () => null,
+    }));
+    const h = harness({ store: flaky });
+    expect(await h.run()).toEqual([]);
+    expect(h.fake.calls).toHaveLength(0);
+    expect(h.skips[0]).toContain("credit guard unavailable");
   });
 
   it("does not let two simultaneous runs both fit in the last of the budget", async () => {

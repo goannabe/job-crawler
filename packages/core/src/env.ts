@@ -6,9 +6,21 @@ const optionalSecret = z
   .optional()
   .transform((v) => (v && v.trim() !== "" ? v.trim() : undefined));
 
+const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
 const schema = z.object({
   DATABASE_URL: z.string().default("postgres://ujc:ujc@localhost:5434/ujc"),
+  DIRECT_DATABASE_URL: optionalSecret,
   REDIS_URL: z.string().default("redis://localhost:6379"),
+
+  CRAWL_RUNNER: z.preprocess(blankToUndefined, z.enum(["queue", "github"]).default("queue")),
+  GITHUB_DISPATCH_TOKEN: optionalSecret,
+  GITHUB_REPOSITORY: optionalSecret,
+  GITHUB_CRAWL_WORKFLOW: z.preprocess(
+    blankToUndefined,
+    z.string().trim().min(1).default("crawl.yml"),
+  ),
+  GITHUB_CRAWL_REF: z.preprocess(blankToUndefined, z.string().trim().min(1).default("main")),
 
   REED_API_KEY: optionalSecret,
   APIFY_TOKEN: optionalSecret,

@@ -20,6 +20,8 @@ interface Settings {
   providers: Record<SourceType, boolean>;
   apifyConfigured: boolean;
   apifySpend: { usedUsd: number | null; budgetUsd: number; month: string };
+  crawlRunner: "queue" | "github";
+  workflowSchedule: { cron: string; timezone: string; file: string } | null;
 }
 
 const toNumberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -87,9 +89,10 @@ export function CrawlSettingsForm() {
     setBusy("save");
     setMessage(null);
     const scheduleChanged =
-      !saved ||
-      saved.enabled !== settings.schedule.enabled ||
-      saved.cron !== settings.schedule.cron;
+      settings.crawlRunner !== "github" &&
+      (!saved ||
+        saved.enabled !== settings.schedule.enabled ||
+        saved.cron !== settings.schedule.cron);
     const res = await apiFetch<Settings & { scheduleSync: "ok" | "pending" }>(
       "/api/v1/crawl/settings",
       {
@@ -128,19 +131,28 @@ export function CrawlSettingsForm() {
     setBusy("crawl");
     setMessage(null);
     const res = await apiFetch<{
+      runner: "queue" | "github";
+      message: string;
       runIds: number[];
       skipped: { provider: SourceType; reason: string }[];
     }>("/api/v1/crawl/run", { method: "POST" });
     setBusy(null);
     if (res.ok) {
-      if (res.body.skipped.length === 0) router.push("/runs");
-      else {
-        const names = res.body.skipped.map((k) => SOURCE_LABEL[k.provider]).join(", ");
+      const names = res.body.skipped.map((k) => SOURCE_LABEL[k.provider]).join(", ");
+      if (res.body.runner === "github")
+        setMessage({
+          tone: "ok",
+          text:
+            res.body.skipped.length === 0
+              ? res.body.message
+              : `${res.body.message} Skipped, daily limit reached: ${names}. Limits reset at 00:00.`,
+        });
+      else if (res.body.skipped.length === 0) router.push("/runs");
+      else
         setMessage({
           tone: "error",
           text: `Queued ${res.body.runIds.length} crawl(s). Skipped, daily limit reached: ${names}. Limits reset at 00:00.`,
         });
-      }
     } else if (!rejectAccess(res.error)) setMessage({ tone: "error", text: describe(res.error) });
   }
 
@@ -285,33 +297,47 @@ export function CrawlSettingsForm() {
         </p>
       </fieldset>
 
-      <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-semibold text-gray-900">Schedule</legend>
-        <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
-          <input
-            type="checkbox"
-            checked={settings.schedule.enabled}
-            onChange={(e) =>
-              patch((s) => ({ ...s, schedule: { ...s.schedule, enabled: e.target.checked } }))
-            }
-          />
-          Crawl automatically
-        </label>
-        <label className={label}>
-          Cron ({settings.schedule.timezone})
-          <input
-            className="input mt-1 font-mono"
-            value={settings.schedule.cron}
-            onChange={(e) =>
-              patch((s) => ({ ...s, schedule: { ...s.schedule, cron: e.target.value } }))
-            }
-          />
-        </label>
-        <p className="self-end text-xs text-gray-500">
-          Five fields with one fixed minute (at most hourly). Default <code>0 6 * * 1,4</code> is
-          06:00 on Mondays and Thursdays.
-        </p>
-      </fieldset>
+      {settings.crawlRunner === "github" && settings.workflowSchedule ? (
+        <fieldset className="space-y-2" data-testid="workflow-schedule">
+          <legend className="mb-2 text-sm font-semibold text-gray-900">Schedule</legend>
+          <p className="text-sm text-gray-700">
+            Crawls run on GitHub Actions at <code>{settings.workflowSchedule.cron}</code> (
+            {settings.workflowSchedule.timezone}).
+          </p>
+          <p className="text-xs text-gray-500">
+            Read-only here. The schedule is changed in <code>{settings.workflowSchedule.file}</code>
+            .
+          </p>
+        </fieldset>
+      ) : (
+        <fieldset className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-2 text-sm font-semibold text-gray-900">Schedule</legend>
+          <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={settings.schedule.enabled}
+              onChange={(e) =>
+                patch((s) => ({ ...s, schedule: { ...s.schedule, enabled: e.target.checked } }))
+              }
+            />
+            Crawl automatically
+          </label>
+          <label className={label}>
+            Cron ({settings.schedule.timezone})
+            <input
+              className="input mt-1 font-mono"
+              value={settings.schedule.cron}
+              onChange={(e) =>
+                patch((s) => ({ ...s, schedule: { ...s.schedule, cron: e.target.value } }))
+              }
+            />
+          </label>
+          <p className="self-end text-xs text-gray-500">
+            Five fields with one fixed minute (at most hourly). Default <code>0 6 * * 1,4</code> is
+            06:00 on Mondays and Thursdays.
+          </p>
+        </fieldset>
+      )}
 
       {message && (
         <p

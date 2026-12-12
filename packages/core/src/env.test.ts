@@ -20,3 +20,27 @@ describe("auth env", () => {
     expect(parseEnv({ ADMIN_API_TOKEN: "x" })).not.toHaveProperty("ADMIN_API_TOKEN");
   });
 });
+
+describe("deployment env", () => {
+  it("defaults to the queue runner with no GitHub settings", () => {
+    const e = parseEnv({});
+    expect(e.CRAWL_RUNNER).toBe("queue");
+    expect(e.GITHUB_DISPATCH_TOKEN).toBeUndefined();
+    expect(e.GITHUB_REPOSITORY).toBeUndefined();
+    expect(e.GITHUB_CRAWL_WORKFLOW).toBe("crawl.yml");
+    expect(e.GITHUB_CRAWL_REF).toBe("main");
+    expect(e.DIRECT_DATABASE_URL).toBeUndefined();
+  });
+
+  it("accepts github and treats blank values as unset", () => {
+    expect(parseEnv({ CRAWL_RUNNER: "github" }).CRAWL_RUNNER).toBe("github");
+    expect(parseEnv({ CRAWL_RUNNER: "" }).CRAWL_RUNNER).toBe("queue");
+    expect(parseEnv({ GITHUB_CRAWL_REF: " " }).GITHUB_CRAWL_REF).toBe("main");
+    expect(parseEnv({ GITHUB_DISPATCH_TOKEN: " " }).GITHUB_DISPATCH_TOKEN).toBeUndefined();
+    expect(parseEnv({ DIRECT_DATABASE_URL: "" }).DIRECT_DATABASE_URL).toBeUndefined();
+  });
+
+  it("rejects an unknown runner", () => {
+    expect(() => parseEnv({ CRAWL_RUNNER: "kubernetes" })).toThrow();
+  });
+});

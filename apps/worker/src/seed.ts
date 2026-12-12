@@ -1,6 +1,8 @@
 import { SEED_SOURCES } from "@ujc/core";
-import { closeDb } from "@ujc/core/db";
+import { closeDb, useDirectDatabase } from "@ujc/core/db";
 import { seedSources } from "@ujc/core/seed";
+
+useDirectDatabase();
 
 const inserted = await seedSources();
 console.log(

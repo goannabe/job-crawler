@@ -190,6 +190,11 @@ export const runSchema = z.object({
 export const runPageSchema = pageOf(runSchema);
 
 export const crawlRunStartedSchema = z.object({
+  runner: z.enum(["queue", "github"]).meta({
+    description:
+      "How the crawl was started. github: the workflow was requested, runIds and runs are empty and the runs appear on /runs within about a minute",
+  }),
+  message: z.string(),
   runIds: z.array(z.number().int()),
   runs: z.array(z.object({ runId: z.number().int(), sourceKey: z.string() })),
   skipped: z.array(
@@ -237,6 +242,17 @@ export const crawlSettingsViewSchema = crawlSettingsSchema.extend({
     description:
       "Read-only. False when APIFY_TOKEN or APIFY_ACTOR_ID is missing or the actor has no profile; the Apify provider then skips its runs",
   }),
+  crawlRunner: z.enum(["queue", "github"]).meta({
+    description:
+      "Read-only. queue: Crawl now enqueues jobs for the worker and the schedule is editable. github: Crawl now starts the GitHub Actions workflow and the schedule lives in the workflow file",
+  }),
+  workflowSchedule: z
+    .object({ cron: z.string(), timezone: z.string(), file: z.string() })
+    .nullable()
+    .meta({
+      description:
+        "Read-only. Set when crawlRunner is github: the schedule that the workflow file runs on (cron in the given timezone). Changing schedule in PATCH is then rejected with 400 schedule_managed_by_workflow. null when crawlRunner is queue",
+    }),
   fixed: z
     .object({
       dailyMaxPerProviderCeiling: z.number().int(),

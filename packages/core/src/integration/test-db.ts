@@ -3,12 +3,17 @@ import { loadRootEnv } from "../load-env";
 import { PrismaClient } from "../generated/prisma/client";
 
 const DEFAULT_URL = "postgres://ujc:ujc@localhost:5434/ujc";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1", "postgres"]);
 const TEST_DB_NAME = /^[a-z0-9_]+_test$/;
 
 export function testDatabaseUrl(): string {
   loadRootEnv();
   if (process.env.TEST_DATABASE_URL) return assertTestUrl(process.env.TEST_DATABASE_URL);
   const url = new URL(process.env.DATABASE_URL ?? DEFAULT_URL);
+  if (!LOCAL_HOSTS.has(url.hostname))
+    throw new Error(
+      `Refusing to derive a test database from DATABASE_URL on host "${url.hostname}". Set TEST_DATABASE_URL to run integration tests against another server.`,
+    );
   url.pathname = "/ujc_test";
   return assertTestUrl(url.toString());
 }
@@ -38,4 +43,11 @@ export async function ensureDatabase(url: string): Promise<void> {
   } finally {
     await client.$disconnect();
   }
+}
+
+export function migrateEnv(
+  base: Record<string, string | undefined>,
+  url: string,
+): Record<string, string | undefined> {
+  return { ...base, DIRECT_DATABASE_URL: "", DATABASE_URL: assertTestUrl(url) };
 }

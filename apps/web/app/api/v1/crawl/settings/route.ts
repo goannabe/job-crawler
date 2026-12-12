@@ -1,15 +1,25 @@
 import { apifyStatus } from "@ujc/core/adapters";
 import { env } from "@ujc/core/env";
 import { BadRequestError } from "@ujc/core/errors";
-import { getApifySpend, getCrawlSettings, getUsage, updateCrawlSettings } from "@ujc/core/services";
+import {
+  crawlRunner,
+  getApifySpend,
+  getCrawlSettings,
+  getUsage,
+  updateCrawlSettings,
+  workflowSchedule,
+} from "@ujc/core/services";
 import { apiRoute } from "@/lib/api/handler";
 import { parseJsonBody } from "@/lib/api/http";
 import { crawlSettingsPatchSchema, fixedSettings } from "@/lib/api/schemas";
 
 export const dynamic = "force-dynamic";
 
-async function apifyView() {
+async function readOnlyView() {
+  const runner = crawlRunner(env());
   return {
+    crawlRunner: runner,
+    workflowSchedule: runner === "github" ? workflowSchedule() : null,
     apifySpend: await getApifySpend(),
     apifyConfigured: apifyStatus(env()).configured,
   };
@@ -20,13 +30,18 @@ export const GET = apiRoute({ limit: "read", admin: true }, async () => {
   return Response.json({
     ...settings,
     usage: await getUsage(settings),
-    ...(await apifyView()),
+    ...(await readOnlyView()),
     fixed: fixedSettings(),
   });
 });
 
 export const PATCH = apiRoute({ limit: "write", admin: true }, async (req) => {
   const patch = await parseJsonBody(req, crawlSettingsPatchSchema);
+  if (patch.schedule && crawlRunner(env()) === "github")
+    throw new BadRequestError(
+      `The schedule is set in ${workflowSchedule().file} and cannot be changed here. Edit that file and deploy.`,
+      "schedule_managed_by_workflow",
+    );
   if (patch.providers?.apify === true && !apifyStatus(env()).configured) {
     const current = await getCrawlSettings();
     if (!current.providers.apify)
@@ -39,7 +54,7 @@ export const PATCH = apiRoute({ limit: "write", admin: true }, async (req) => {
   return Response.json({
     ...updated,
     usage: await getUsage(updated),
-    ...(await apifyView()),
+    ...(await readOnlyView()),
     fixed: fixedSettings(),
   });
 });

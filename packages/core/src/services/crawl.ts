@@ -1,5 +1,5 @@
 import { getDb } from "../db";
-import { BadRequestError, ConflictError } from "../errors";
+import { BadRequestError, ConflictError, ServiceUnavailableError } from "../errors";
 import { APP_CONFIG } from "../config";
 import { dispatchFetch } from "../pipeline";
 import { withCrawlStartLock } from "./crawl-lock";
@@ -25,9 +25,10 @@ async function failUndispatched(runIds: number[]) {
   });
 }
 
-export async function startManualCrawl(
-  dispatch: typeof dispatchFetch = dispatchFetch,
-): Promise<{ runs: ManualCrawlRun[]; skipped: SkippedProvider[] }> {
+export async function planManualCrawl(): Promise<{
+  sources: { id: number; key: string }[];
+  skipped: SkippedProvider[];
+}> {
   const db = getDb();
   const settings = await getCrawlSettings();
   const enabled = enabledProviderTypes(settings);
@@ -62,6 +63,13 @@ export async function startManualCrawl(
       "No sources belong to an enabled provider. Enable a provider in the crawl settings.",
       "no_providers_enabled",
     );
+  return { sources, skipped };
+}
+
+export async function startManualCrawl(
+  dispatch: typeof dispatchFetch = dispatchFetch,
+): Promise<{ runs: ManualCrawlRun[]; skipped: SkippedProvider[] }> {
+  const { sources, skipped } = await planManualCrawl();
 
   const created = await withCrawlStartLock(async (tx) => {
     const active = await tx.crawlRun.findFirst({
@@ -93,7 +101,11 @@ export async function startManualCrawl(
       await dispatch(r.sourceId, r.runId);
     } catch (err) {
       await failUndispatched(created.slice(i).map((u) => u.runId));
-      throw err;
+      console.error("could not queue the crawl:", (err as Error).message);
+      throw new ServiceUnavailableError(
+        "The crawl queue is unreachable (Redis). Try again in a moment.",
+        "queue_unavailable",
+      );
     }
     runs.push({ runId: r.runId, sourceKey: r.sourceKey });
   }

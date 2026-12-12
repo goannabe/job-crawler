@@ -1,3 +1,5 @@
+import { placeForPostcodeArea } from "./postcodes";
+
 const PLACES: Record<string, string> = {
   london: "London",
   croydon: "London",
@@ -107,6 +109,7 @@ const CITY_DISPLAY: Record<string, string> = {
   "newcastle upon tyne": "Newcastle",
   "stoke on trent": "Stoke-on-Trent",
   "st albans": "St Albans",
+  southend: "Southend-on-Sea",
 };
 
 const titleCase = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
@@ -138,15 +141,30 @@ export interface ParsedLocation {
   postcodeArea: string | null;
 }
 
+export interface ParseLocationOptions {
+  postcodeFallback?: boolean;
+}
+
 export function parseLocation(
   raw: string | null | undefined,
   hints: string[] = [],
+  opts: ParseLocationOptions = {},
 ): ParsedLocation {
   const text = [raw ?? "", ...hints].filter(Boolean).join(", ");
   const lower = normaliseForMatch(text);
   const placeMatch = lower.match(PLACE_RE)?.[1];
   const regionMatch = lower.match(REGION_RE)?.[1];
   const postcode = text.toUpperCase().match(POSTCODE_RE)?.[1] ?? null;
+
+  if (!placeMatch && (opts.postcodeFallback ?? true)) {
+    const fromPostcode = placeForPostcodeArea(postcode);
+    if (fromPostcode)
+      return {
+        city: fromPostcode.city,
+        region: fromPostcode.region,
+        postcodeArea: postcode,
+      };
+  }
 
   const city = placeMatch ? (CITY_DISPLAY[placeMatch] ?? titleCase(placeMatch)) : null;
   const region = placeMatch ? PLACES[placeMatch]! : regionMatch ? REGIONS[regionMatch]! : null;

@@ -1,29 +1,28 @@
-import { closeDb, getDb } from "@ujc/core/db";
-import {
-  enqueueAllEnabled,
-  enqueueCrawl,
-  processRawBatch,
-  reprocessStored,
-  runFetch,
-} from "@ujc/core/pipeline";
+import { closeDb, getDb, useDirectDatabase } from "@ujc/core/db";
+import { env } from "@ujc/core/env";
+import { enqueueAllEnabled, enqueueCrawl, reprocessStored } from "@ujc/core/pipeline";
 import { closeQueues } from "@ujc/core/queue";
-import { getCrawlSettings } from "@ujc/core/services";
+import { crawlRunner, getCrawlSettings, requestGithubCrawl } from "@ujc/core/services";
+import { installCancelHandlers } from "@ujc/core/inline";
+import {
+  parseCrawlArgs,
+  runDispatchCommand,
+  runInlineCommand,
+  USAGE,
+  withDefaults,
+} from "./crawl-commands";
+
+useDirectDatabase();
 
 const args = process.argv.slice(2);
-const flag = (f: string) => args.includes(f);
-const KNOWN_FLAGS = ["--list", "--all", "--reprocess", "--dry-run", "--inline", "--fresh-only"];
-const USAGE =
-  "Usage: npm run crawl -- [--list | --all [--fresh-only N] | <source-key> [--inline] | --reprocess [source-key] [--dry-run]]";
-const unknownFlags = args.filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
-if (unknownFlags.length > 0 || (flag("--dry-run") && !flag("--reprocess"))) {
-  console.error(
-    unknownFlags.length > 0
-      ? `Unknown option: ${unknownFlags.join(", ")}\n${USAGE}`
-      : `--dry-run only works with --reprocess\n${USAGE}`,
-  );
+const runner = crawlRunner(env());
+const parsed = parseCrawlArgs(args, runner);
+if (!parsed.ok) {
+  console.error(parsed.error);
   process.exit(1);
 }
-const key = args.find((a) => !a.startsWith("--"));
+const { flags, key, freshMinutes } = parsed.value;
+const flag = (f: string) => flags.has(f);
 const db = getDb();
 
 async function findSource(k: string) {
@@ -65,34 +64,28 @@ try {
         `Reprocessed: ${res.processed} jobs upserted, ${res.skipped} skipped, ${res.emptyClustersRemoved} empty cluster(s) removed.`,
       );
     }
-  } else if (flag("--all")) {
-    const freshIdx = args.indexOf("--fresh-only");
-    const skipMins = freshIdx >= 0 ? Number(args[freshIdx + 1] ?? 60) : 0;
-    const runs = await enqueueAllEnabled("cli", Number.isFinite(skipMins) ? skipMins : 0);
-    console.log(
-      `Queued ${runs.filter((r) => !r.alreadyActive).length} crawl(s); ${runs.filter((r) => r.alreadyActive).length} already in flight.`,
+  } else if (flag("--inline")) {
+    installCancelHandlers({
+      on: (sig, handler) => process.on(sig, handler),
+      exit: (code) => process.exit(code),
+      log: (m) => console.error(m),
+    });
+    const code = await runInlineCommand(
+      { key, all: flag("--all") },
+      withDefaults(findSource, (m) => console.log(m)),
     );
-  } else if (key && flag("--inline")) {
-    const s = await findSource(key);
-    const run = await db.crawlRun.create({
-      data: { sourceId: s.id, trigger: "cli-inline" },
-      select: { id: true },
-    });
-    let processed = 0;
-    let skipped = 0;
-    await runFetch(s.id, run.id, async (rawIds) => {
-      const r = await processRawBatch(run.id, rawIds);
-      processed += r.processed;
-      skipped += r.skipped;
-    });
-    console.log(`Done: ${processed} jobs upserted, ${skipped} skipped (e.g. outside the UK).`);
-  } else if (key) {
-    const s = await findSource(key);
-    const { runId, alreadyActive } = await enqueueCrawl(s.id, "cli");
-    console.log(
-      alreadyActive
-        ? `Run ${runId} for ${key} is already in flight.`
-        : `Queued run ${runId} for ${key}. Watch it on /runs.`,
+    if (code !== 0) process.exitCode = code;
+  } else if (flag("--all") || key) {
+    await runDispatchCommand(
+      { key, all: flag("--all"), freshMinutes },
+      {
+        runner,
+        findSource,
+        requestGithub: (o) => requestGithubCrawl(o),
+        enqueueAll: (mins) => enqueueAllEnabled("cli", mins),
+        enqueueOne: (id) => enqueueCrawl(id, "cli"),
+        log: (m) => console.log(m),
+      },
     );
   } else {
     console.log(USAGE);

@@ -99,6 +99,10 @@ npm run dev                   # web on http://localhost:3000 + worker
 
 Crawling is **manual for now**: the schedule is off by default (`crawl_settings.schedule.enabled = false`) and the worker never crawls when it starts. Trigger a crawl from **Crawl settings → Crawl now**, with `POST /api/v1/crawl/run`, or with `npm run crawl -- --all`. Greenhouse and Lever need no keys, so you'll have jobs within seconds. Add a Reed key to `.env` to enable that source. To crawl on a schedule, turn it on in the same settings (cron, Europe/London); the running worker picks the change up without a restart. Crawls you queue while the worker is stopped run when it starts, unless they were queued more than 2 hours before it started: those are marked failed with "expired" so old requests don't fire unexpectedly.
 
+### Crawl runner: queue or GitHub Actions
+
+`CRAWL_RUNNER` decides what "Crawl now" does. The default, `queue`, is what local dev and Docker Compose use: runs go to the BullMQ worker and the schedule is editable in the settings. With `CRAWL_RUNNER=github` (the Vercel deployment, which has no always-on worker) the settings page, `POST /api/v1/crawl/run` and the non-inline CLI start the `crawl.yml` workflow through GitHub's `workflow_dispatch` API instead; the response says the crawl was requested and the run appears on **Runs** within about a minute. In that mode the schedule is read-only (it lives in `.github/workflows/crawl.yml`, `0 6 * * 1,4` UTC) and `PATCH /api/v1/crawl/settings` rejects schedule changes with 400. The inline CLI (`--inline`) always runs in the current process, and records `github-actions` as the trigger when `GITHUB_ACTIONS=true`. See `.env.example` and `SERVERS.md` for the variables each environment needs.
+
 ### CLI
 
 ```bash
@@ -106,6 +110,7 @@ npm run crawl -- --list                      # list sources
 npm run crawl -- greenhouse-monzo            # queue one source (worker picks it up)
 npm run crawl -- greenhouse-monzo --inline   # run fetch + process right here, no worker needed
 npm run crawl -- --all                       # queue all enabled sources
+npm run crawl -- --all --inline              # crawl all enabled sources one after another in this process (what GitHub Actions runs); exits non-zero if any source failed
 npm run crawl -- --reprocess                 # re-normalise stored raw data — no network
 npm test                                     # unit tests (normalisers, dedupe, JSON-LD)
 npm run test:integration                     # DB tests against a real Postgres (ujc_test database)
@@ -236,6 +241,8 @@ Both images are built from the repository root: `apps/web/Dockerfile` (Next.js s
 Each is tagged with the full SHA of the commit CI tested, and `latest`. The `migrate` image is not published yet.
 
 ## Database and migrations
+
+Two connection strings exist for hosted Postgres such as Neon: `DATABASE_URL` is the pooled (PgBouncer) address the web app uses, and the optional `DIRECT_DATABASE_URL` is the unpooled one. `prisma migrate deploy`, the seed and the crawl CLI use the direct URL when it is set (migrations take session-level locks that a transaction pooler breaks) and fall back to `DATABASE_URL`, so local development needs no change.
 
 The schema lives in `packages/core/prisma/schema.prisma` (Prisma 7.10, `prisma-client` generator, `@prisma/adapter-pg` driver adapter). The tables keep their snake_case names through `@map`/`@@map`, so the Prisma models are `Source`, `CrawlRun`, `RawJob`, `Job` and `JobCluster`.
 
@@ -409,6 +416,7 @@ Crawl settings live in one row of `crawl_settings`. The search filter (keywords,
 The app stores UK-based jobs only (England, Scotland, Wales and Northern Ireland). This is fixed in code (`APP_CONFIG.crawl.country = "GB"`) and applies to every source through one policy in `packages/core/src/normalize/uk-policy.ts`, run in the pipeline after an adapter turns a payload into a draft and before anything is stored:
 
 - Any UK signal accepts the job: a UK marker (UK, GB, England, Scotland, Wales, Northern Ireland), a UK postcode with or without the space, a known UK town, region or county, or a source country of GB. Explicit non-UK signals (country names or codes, US states, major non-UK cities, Europe, EMEA, EU, Worldwide, Global) reject it unless a UK marker or postcode is also present.
+- City and region come from a known place name first. When none matches, the postcode area (the leading letters of the postcode, with or without the space) is looked up in a fixed table of UK postcode areas (`GU` becomes Guildford, South East; the London areas `E EC N NW SE SW W WC` become London). Jersey, Guernsey and the Isle of Man (`JE`, `GY`, `IM`) are not mapped to a UK region. Run `npm run crawl -- --reprocess` after changing this: dedupe keys use the city.
 - Locations with neither signal are decided per source: Reed is a UK job board, so unknown locations are kept; Greenhouse, Lever and career pages are international, so unknown locations are dropped.
 - The crawl settings `search.location` must be blank (the whole UK) or a UK place; a clearly non-UK value is rejected with `400`. Reed gets no `locationName` when it is blank.
 - `npm run crawl -- --reprocess [source-key]` re-applies the policy to stored raw data and removes jobs that no longer qualify, then deletes empty clusters. Add `--dry-run` to print, per source, how many jobs would be removed and some examples, without changing anything.

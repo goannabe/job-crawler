@@ -27,7 +27,7 @@ export function NavLinks({ admin }: { admin: boolean }) {
           <Link
             key={l.href}
             href={l.href}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${active ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"}`}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${active ? "bg-inverse text-on-inverse" : "text-soft hover:bg-surface-sunken hover:text-fg"}`}
           >
             {l.label}
           </Link>
@@ -50,5 +50,5 @@ export function AutoRefresh({
     const id = setInterval(() => router.refresh(), intervalMs);
     return () => clearInterval(id);
   }, [active, intervalMs, router]);
-  return active ? <span className="text-xs text-gray-500">Auto-refreshing…</span> : null;
+  return active ? <span className="text-xs text-muted">Auto-refreshing…</span> : null;
 }

@@ -71,7 +71,7 @@ export function CrawlSettingsForm() {
 
   if (blocked)
     return (
-      <p role="alert" className="text-sm text-red-600">
+      <p role="alert" className="text-sm text-danger">
         {blocked}{" "}
         <a href="/sign-in?returnTo=%2Fsources" className="font-medium underline">
           Sign in
@@ -79,7 +79,7 @@ export function CrawlSettingsForm() {
       </p>
     );
   if (!settings)
-    return <p className="text-sm text-gray-500">{message?.text ?? "Loading settings…"}</p>;
+    return <p className="text-sm text-muted">{message?.text ?? "Loading settings…"}</p>;
 
   const patch = (fn: (s: Settings) => Settings) => setSettings((s) => (s ? fn(s) : s));
 
@@ -156,12 +156,12 @@ export function CrawlSettingsForm() {
     } else if (!rejectAccess(res.error)) setMessage({ tone: "error", text: describe(res.error) });
   }
 
-  const label = "block text-sm font-medium text-gray-700";
+  const label = "block text-sm font-medium text-body";
 
   return (
     <form onSubmit={save} className="card space-y-6 p-5">
       <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-semibold text-gray-900">
+        <legend className="mb-2 text-sm font-semibold text-fg">
           Search filter (Reed and Apify)
         </legend>
         <label className={`${label} sm:col-span-2`}>
@@ -185,7 +185,7 @@ export function CrawlSettingsForm() {
               patch((s) => ({ ...s, search: { ...s.search, location: e.target.value || null } }))
             }
           />
-          <span id="location-hint" className="mt-1 block text-xs font-normal text-gray-500">
+          <span id="location-hint" className="mt-1 block text-xs font-normal text-muted">
             UK only. Leave blank for the whole UK.
           </span>
         </label>
@@ -224,10 +224,10 @@ export function CrawlSettingsForm() {
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-semibold text-gray-900">Providers</legend>
+        <legend className="mb-2 text-sm font-semibold text-fg">Providers</legend>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           {SOURCE_TYPES.map((type) => (
-            <label key={type} className="flex items-center gap-2 text-sm text-gray-700">
+            <label key={type} className="flex items-center gap-2 text-sm text-body">
               <input
                 type="checkbox"
                 disabled={
@@ -240,12 +240,12 @@ export function CrawlSettingsForm() {
               />
               {SOURCE_LABEL[type]}
               {type === "apify" && !settings.apifyConfigured && (
-                <span className="text-xs text-gray-500">(not configured)</span>
+                <span className="text-xs text-muted">(not configured)</span>
               )}
             </label>
           ))}
         </div>
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-muted">
           Reed and Apify use the search filter. Greenhouse, Lever and JSON-LD crawl their fixed
           company boards and are just switched on or off. Apify is a paid source and needs{" "}
           <code>APIFY_TOKEN</code>, <code>APIFY_ACTOR_ID</code>
@@ -258,7 +258,7 @@ export function CrawlSettingsForm() {
             <> on the server.</>
           )}
         </p>
-        <p className="text-xs text-gray-700" data-testid="apify-spend">
+        <p className="text-xs text-body" data-testid="apify-spend">
           {settings.apifySpend.usedUsd === null
             ? `Apify: usage unavailable (Redis unreachable), budget $${settings.apifySpend.budgetUsd.toFixed(2)} per month`
             : `Apify: $${settings.apifySpend.usedUsd.toFixed(2)} of $${settings.apifySpend.budgetUsd.toFixed(2)} used this month`}
@@ -266,9 +266,9 @@ export function CrawlSettingsForm() {
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-semibold text-gray-900">Max jobs per day</legend>
+        <legend className="mb-2 text-sm font-semibold text-fg">Max jobs per day</legend>
         {SOURCE_TYPES.map((type) => (
-          <div key={type} className="flex flex-wrap items-center gap-3 text-sm text-gray-700">
+          <div key={type} className="flex flex-wrap items-center gap-3 text-sm text-body">
             <label htmlFor={`daily-${type}`} className="w-32 font-medium">
               {SOURCE_LABEL[type]}
             </label>
@@ -292,13 +292,13 @@ export function CrawlSettingsForm() {
                 }))
               }
             />
-            <span className="text-xs text-gray-500">
+            <span className="text-xs text-muted">
               {settings.usage[type].usedToday.toLocaleString()} /{" "}
               {settings.usage[type].limit.toLocaleString()} used today · resets 00:00
             </span>
           </div>
         ))}
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-muted">
           Shared by all boards of a provider. Maximum{" "}
           {settings.fixed.dailyMaxPerProviderCeiling.toLocaleString()} per provider. Resets at
           midnight {settings.schedule.timezone} time.
@@ -307,20 +307,20 @@ export function CrawlSettingsForm() {
 
       {settings.crawlRunner === "github" && settings.workflowSchedule ? (
         <fieldset className="space-y-2" data-testid="workflow-schedule">
-          <legend className="mb-2 text-sm font-semibold text-gray-900">Schedule</legend>
-          <p className="text-sm text-gray-700">
+          <legend className="mb-2 text-sm font-semibold text-fg">Schedule</legend>
+          <p className="text-sm text-body">
             Crawls run on GitHub Actions at <code>{settings.workflowSchedule.cron}</code> (
             {settings.workflowSchedule.timezone}).
           </p>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-muted">
             Read-only here. The schedule is changed in <code>{settings.workflowSchedule.file}</code>
             .
           </p>
         </fieldset>
       ) : (
         <fieldset className="grid gap-3 sm:grid-cols-2">
-          <legend className="mb-2 text-sm font-semibold text-gray-900">Schedule</legend>
-          <label className="flex items-center gap-2 text-sm text-gray-700 sm:col-span-2">
+          <legend className="mb-2 text-sm font-semibold text-fg">Schedule</legend>
+          <label className="flex items-center gap-2 text-sm text-body sm:col-span-2">
             <input
               type="checkbox"
               checked={settings.schedule.enabled}
@@ -340,7 +340,7 @@ export function CrawlSettingsForm() {
               }
             />
           </label>
-          <p className="self-end text-xs text-gray-500">
+          <p className="self-end text-xs text-muted">
             Five fields with one fixed minute (at most hourly). Default <code>0 6 * * 1,4</code> is
             06:00 on Mondays and Thursdays.
           </p>
@@ -348,16 +348,13 @@ export function CrawlSettingsForm() {
       )}
 
       {message && (
-        <p
-          role="status"
-          className={`text-sm ${message.tone === "ok" ? "text-emerald-700" : "text-red-600"}`}
-        >
+        <p role="status" className={`text-sm ${message.tone === "ok" ? "text-ok" : "text-danger"}`}>
           {message.text}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
-        <span className="text-xs text-gray-500">Changes apply to the next crawl.</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
+        <span className="text-xs text-muted">Changes apply to the next crawl.</span>
         <div className="flex gap-2">
           <button type="submit" className="btn btn-secondary" disabled={busy !== null}>
             {busy === "save" ? "Saving…" : "Save settings"}

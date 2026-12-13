@@ -14,6 +14,7 @@ export interface HttpCheck {
   status: number;
   contentType?: RegExp;
   json?: (body: unknown) => string | null;
+  text?: (body: string, baseUrl: string) => string | null;
 }
 
 export function healthCheck(expectBuild?: string): HttpCheck {
@@ -29,6 +30,28 @@ export function healthCheck(expectBuild?: string): HttpCheck {
       if (expected && body.build !== expected)
         return `serving build ${body.build ?? "unknown"}, expected ${expected}`;
       return null;
+    },
+  };
+}
+
+export function robotsCheck(): HttpCheck {
+  return {
+    name: "robots.txt names this site",
+    path: "/robots.txt",
+    status: 200,
+    contentType: /text\/plain/,
+    text: (body, baseUrl) => {
+      const line = /^sitemap:\s*(\S+)/im.exec(body)?.[1];
+      if (!line) return "no Sitemap line";
+      let host: string;
+      try {
+        host = new URL(line).host;
+      } catch {
+        return `Sitemap line is not a URL: ${line}`;
+      }
+      return host === new URL(baseUrl).host
+        ? null
+        : `Sitemap host ${host} does not match ${new URL(baseUrl).host}`;
     },
   };
 }
@@ -56,6 +79,7 @@ export const HTTP_CHECKS: HttpCheck[] = [
     contentType: /json/,
     json: (b) => ((b as { openapi?: string })?.openapi ? null : "not an OpenAPI document"),
   },
+  robotsCheck(),
   {
     name: "admin API is closed to anonymous callers",
     path: "/api/v1/crawl/settings",
@@ -77,6 +101,7 @@ type FetchLike = (
   status: number;
   headers: { get(name: string): string | null };
   json(): Promise<unknown>;
+  text?(): Promise<string>;
 }>;
 
 export async function runHttpChecks(
@@ -98,6 +123,10 @@ export async function runHttpChecks(
       if (!problem && check.contentType && !check.contentType.test(type))
         problem = `unexpected content type "${type}"`;
       if (!problem && check.json) problem = check.json(await res.json());
+      if (!problem && check.text) {
+        if (!res.text) throw new Error("response has no text body");
+        problem = check.text(await res.text(), baseUrl);
+      }
       results.push({ name: check.name, ok: problem === null, detail: problem ?? "ok" });
     } catch (err) {
       results.push({ name: check.name, ok: false, detail: (err as Error).message });

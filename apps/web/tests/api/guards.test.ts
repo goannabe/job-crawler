@@ -8,6 +8,7 @@ const APP = path.resolve(__dirname, "../../app");
 const PUBLIC_ROUTES = [
   "/api/auth/[...all]",
   "/api/docs",
+  "/api/[...path]",
   "/api/health",
   "/api/v1/jobs",
   "/api/v1/jobs/[clusterId]",
@@ -15,7 +16,14 @@ const PUBLIC_ROUTES = [
   "/api/v1/stats",
   "/api/v1/webhooks/stripe",
 ];
-const PUBLIC_PAGES = ["/", "/403", "/jobs/[clusterId]", "/sign-in", "/software-engineering"];
+const PUBLIC_PAGES = [
+  "/",
+  "/403",
+  "/jobs/[clusterId]",
+  "/privacy",
+  "/sign-in",
+  "/software-engineering",
+];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

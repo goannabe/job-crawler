@@ -6,7 +6,7 @@ import { currentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Software engineering jobs | UK Job Crawler" };
+export const metadata: Metadata = { title: "Software engineering jobs" };
 
 export default async function SoftwareEngineeringPage({
   searchParams,

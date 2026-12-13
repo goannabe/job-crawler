@@ -4,8 +4,8 @@ import { pageWindow } from "@/lib/pagination";
 
 const base =
   "inline-flex min-w-9 items-center justify-center rounded-lg border px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600";
-const idle = `${base} border-gray-300 bg-white text-gray-800 hover:bg-gray-50`;
-const disabled = `${base} cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400`;
+const idle = `${base} border-line-strong bg-surface text-body hover:bg-surface-muted`;
+const disabled = `${base} cursor-not-allowed border-line bg-surface-muted text-muted`;
 const active = `${base} border-brand-600 bg-brand-600 text-white`;
 
 export function Pagination({
@@ -37,7 +37,7 @@ export function Pagination({
 
       {items.map((item, i) =>
         item === "ellipsis" ? (
-          <span key={`e${i}`} aria-hidden="true" className="px-1 text-gray-400">
+          <span key={`e${i}`} aria-hidden="true" className="px-1 text-muted">
             …
           </span>
         ) : item === current ? (

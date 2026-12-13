@@ -22,7 +22,7 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - **Greenhouse** company job boards (e.g. Monzo, GoCardless, Deliveroo, Tide)
 - **Lever** company job boards (e.g. Octopus Energy, Spotify, Palantir)
 - **Company career pages** that publish `JobPosting` structured data (supported, none set up by default)
-- **Apify connector** (optional, paid, admin-only)
+- **Apify crawler** (optional, paid, admin-only)
 
 ## Tech stack
 

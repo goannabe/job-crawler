@@ -49,7 +49,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
       <div
         role="note"
-        className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200"
       >
         <p className="font-medium">Stripe test mode</p>
         <p className="mt-1">
@@ -61,7 +61,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       {!overview.configured && (
         <div
           role="status"
-          className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700"
+          className="rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm text-body"
         >
           <p className="font-medium">Payments not configured</p>
           <p className="mt-1">
@@ -76,7 +76,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       {checkout === "cancelled" && (
         <div
           role="status"
-          className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700"
+          className="rounded-xl border border-line bg-surface-muted px-4 py-3 text-sm text-body"
         >
           Checkout cancelled. You have not been charged.
         </div>
@@ -84,13 +84,13 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
       <section className="card space-y-4 p-6" aria-labelledby="status-heading">
         <div className="flex items-center gap-2">
-          <h2 id="status-heading" className="text-base font-semibold text-gray-900">
+          <h2 id="status-heading" className="text-base font-semibold text-fg">
             Your status
           </h2>
           {overview.supporter && <Badge tone="violet">Supporter</Badge>}
           {sub?.status === "past_due" && <Badge tone="red">Payment failed</Badge>}
         </div>
-        <p className="text-sm text-gray-700">{statusText}</p>
+        <p className="text-sm text-body">{statusText}</p>
         <BillingActions
           configured={overview.configured}
           subscribed={subscribed || (ret?.kind === "checkout" && ret.mode === "subscription")}
@@ -99,7 +99,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       </section>
 
       <section aria-labelledby="history-heading" className="space-y-3">
-        <h2 id="history-heading" className="text-base font-semibold text-gray-900">
+        <h2 id="history-heading" className="text-base font-semibold text-fg">
           Payment history
         </h2>
         {overview.payments.length === 0 ? (
@@ -107,7 +107,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         ) : (
           <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+              <thead className="border-b border-line bg-surface-muted text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Date</th>
                   <th className="px-4 py-3 font-medium">What</th>
@@ -115,11 +115,11 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                   <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-line-soft">
                 {overview.payments.map((p) => (
                   <tr key={p.id}>
-                    <td className="px-4 py-3 text-gray-700">{formatDate(p.createdAt)}</td>
-                    <td className="px-4 py-3 text-gray-900">
+                    <td className="px-4 py-3 text-body">{formatDate(p.createdAt)}</td>
+                    <td className="px-4 py-3 text-fg">
                       {p.kind === "subscription" ? "Supporter (monthly)" : "Buy me a coffee"}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">

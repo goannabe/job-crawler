@@ -26,18 +26,18 @@ export default async function JobPage({ params }: { params: Promise<{ clusterId:
 
   return (
     <div className="space-y-6">
-      <Link href="/" className="text-sm text-gray-600 hover:text-gray-900">
+      <Link href="/" className="text-sm text-soft hover:text-fg">
         ← Back to jobs
       </Link>
 
       <div className="card p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{job.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">{job.title}</h1>
           <SaveButton clusterId={cluster.clusterId} title={job.title} />
         </div>
-        <p className="mt-1 text-gray-700">
+        <p className="mt-1 text-body">
           {job.company}
-          {place && <span className="text-gray-500"> · {place}</span>}
+          {place && <span className="text-muted"> · {place}</span>}
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {salary && <Badge tone="green">{salary}</Badge>}
@@ -47,27 +47,25 @@ export default async function JobPage({ params }: { params: Promise<{ clusterId:
           )}
           {job.category && <Badge>{job.category}</Badge>}
         </div>
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-muted">
           Posted {timeAgo(job.postedAt)} · last seen {timeAgo(job.lastSeenAt)}
         </p>
       </div>
 
       <div className="card p-6">
         <ListingGroups listings={cluster.jobs} />
-        <p className="mt-4 text-xs text-gray-400">
+        <p className="mt-4 text-xs text-muted">
           Matched by dedupe key: <code>{cluster.dedupeKey}</code>
         </p>
       </div>
 
       {job.description && (
         <section className="card p-6">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-            Description
-          </h2>
-          <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-gray-800">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Description</h2>
+          <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body">
             {job.description}
           </div>
-          <p className="mt-4 text-xs text-gray-400">
+          <p className="mt-4 text-xs text-muted">
             Description may be a summary provided by the source. See the original listing for full
             details.
           </p>

@@ -59,7 +59,7 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
     );
 
   const item =
-    "block w-full rounded-md px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus-visible:bg-gray-100 focus-visible:outline-none";
+    "block w-full rounded-md px-3 py-2 text-left text-sm text-body hover:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none";
 
   return (
     <div ref={rootRef} className="relative">
@@ -101,8 +101,8 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
           className="card absolute right-0 z-20 mt-2 w-60 space-y-1 p-2 shadow-lg"
         >
           <div className="px-3 py-2">
-            <p className="truncate text-sm font-medium text-gray-900">{user.name}</p>
-            <p className="truncate text-xs text-gray-500">{user.email}</p>
+            <p className="truncate text-sm font-medium text-fg">{user.name}</p>
+            <p className="truncate text-xs text-muted">{user.email}</p>
             {user.supporter && (
               <div className="mt-1">
                 <Badge tone="violet">Supporter</Badge>

@@ -25,7 +25,7 @@ export default async function SavedJobsPage({ searchParams }: { searchParams: Pr
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
 
   const tab = (active: boolean) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium ${active ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`;
+    `rounded-md px-3 py-1.5 text-sm font-medium ${active ? "bg-inverse text-on-inverse" : "text-soft hover:bg-surface-sunken"}`;
 
   return (
     <div className="space-y-6">
@@ -59,7 +59,7 @@ export default async function SavedJobsPage({ searchParams }: { searchParams: Pr
             status ? `Nothing marked ${STATUS_LABEL[status].toLowerCase()}` : "No saved jobs yet"
           }
         >
-          <Link href="/" className="font-medium text-brand-700 underline">
+          <Link href="/" className="font-medium text-brand-link underline">
             Browse jobs
           </Link>{" "}
           and press Save on the ones you like.

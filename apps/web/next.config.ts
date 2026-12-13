@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { headerRules } from "./lib/csp";
 
 const repoRoot = path.resolve(process.cwd(), "../..");
 
@@ -22,6 +23,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@ujc/core"],
   serverExternalPackages: ["bullmq"],
   experimental: { authInterrupts: true },
+  headers: async () => headerRules(),
   env: {
     UJC_EXPECTED_MIGRATION: latestMigration(),
     UJC_BUILD_SHA: process.env.UJC_BUILD_SHA ?? "",

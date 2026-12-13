@@ -16,15 +16,32 @@ export interface HttpCheck {
   json?: (body: unknown) => string | null;
 }
 
-export const HTTP_CHECKS: HttpCheck[] = [
-  {
+export function healthCheck(expectBuild?: string): HttpCheck {
+  const expected = expectBuild?.trim();
+  return {
     name: "health",
     path: "/api/health",
     status: 200,
     contentType: /json/,
-    json: (b) => ((b as { status?: string })?.status === "ok" ? null : "status is not ok"),
-  },
+    json: (b) => {
+      const body = b as { status?: string; build?: string };
+      if (body?.status !== "ok") return "status is not ok";
+      if (expected && body.build !== expected)
+        return `serving build ${body.build ?? "unknown"}, expected ${expected}`;
+      return null;
+    },
+  };
+}
+
+export const HTTP_CHECKS: HttpCheck[] = [
+  healthCheck(),
   { name: "home page", path: "/", status: 200, contentType: /html/ },
+  {
+    name: "software engineering page",
+    path: "/software-engineering",
+    status: 200,
+    contentType: /html/,
+  },
   {
     name: "public jobs list",
     path: "/api/v1/jobs?pageSize=1",
@@ -87,4 +104,60 @@ export async function runHttpChecks(
     }
   }
   return results;
+}
+
+export interface RetryOptions {
+  attempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  fetchImpl?: FetchLike;
+  checks?: HttpCheck[];
+  timeoutMs?: number;
+  onRetry?: (attempt: number, failing: CheckResult[], delayMs: number) => void;
+}
+
+export function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: number): number {
+  return Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
+}
+
+export async function runHttpChecksWithRetry(
+  baseUrl: string,
+  options: RetryOptions = {},
+): Promise<CheckResult[]> {
+  const {
+    attempts = 1,
+    baseDelayMs = 3000,
+    maxDelayMs = 30_000,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    fetchImpl,
+    timeoutMs,
+    onRetry,
+  } = options;
+  let pending = options.checks ?? HTTP_CHECKS;
+  const final = new Map<string, CheckResult>();
+  for (let attempt = 1; attempt <= Math.max(1, attempts); attempt++) {
+    const results = await runHttpChecks(baseUrl, fetchImpl, pending, timeoutMs);
+    for (const r of results) final.set(r.name, r);
+    const failing = results.filter((r) => !r.ok);
+    pending = pending.filter((c) => failing.some((r) => r.name === c.name));
+    if (pending.length === 0 || attempt >= attempts) break;
+    const delay = backoffDelay(attempt, baseDelayMs, maxDelayMs);
+    onRetry?.(attempt, failing, delay);
+    await sleep(delay);
+  }
+  return (options.checks ?? HTTP_CHECKS).map((c) => final.get(c.name)!);
+}
+
+export function resolveAttempts(vars: { SMOKE_ATTEMPTS?: string | undefined }): number {
+  const raw = vars.SMOKE_ATTEMPTS?.trim();
+  if (!raw) return 1;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 30)
+    throw new Error(`SMOKE_ATTEMPTS must be a whole number from 1 to 30, got "${raw}"`);
+  return n;
+}
+
+export function buildChecks(vars: { SMOKE_EXPECT_BUILD?: string | undefined }): HttpCheck[] {
+  return HTTP_CHECKS.map((c) => (c.name === "health" ? healthCheck(vars.SMOKE_EXPECT_BUILD) : c));
 }

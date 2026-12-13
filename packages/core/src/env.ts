@@ -38,7 +38,7 @@ const schema = z.object({
 
   CRAWLER_USER_AGENT: z
     .string()
-    .default("UKJobCrawler/0.1 (+https://github.com/your-username/uk-job-crawler)"),
+    .default("UKJobCrawler/0.1 (+https://github.com/goannabe/job-crawler)"),
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(1000),
   JOB_FRESHNESS_DAYS: z.coerce.number().int().positive().default(30),
 });

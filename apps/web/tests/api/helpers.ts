@@ -26,12 +26,14 @@ export const NORMAL_USER: TestUser = {
 
 export const state = { user: ADMIN_USER as TestUser | null };
 
+export const getSessionUserSpy = jest.fn(async (_headers?: Headers) => state.user);
+
 export function mockEnv() {
   jest.doMock("@ujc/core/env", () => ({
     env: () => ({ BETTER_AUTH_URL: "http://localhost:3000" }),
   }));
   jest.doMock("@ujc/core/auth", () => ({
-    getSessionUser: async () => state.user,
+    getSessionUser: (headers: Headers) => getSessionUserSpy(headers),
     getOptionalSessionUser: async () => state.user,
   }));
 }

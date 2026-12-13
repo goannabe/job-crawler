@@ -54,6 +54,7 @@ export function createAuth() {
     appName: "UK Job Crawler",
     baseURL: e.BETTER_AUTH_URL,
     secret: authSecret(),
+    onAPIError: { errorURL: new URL("/sign-in", e.BETTER_AUTH_URL).toString() },
     database: prismaAdapter(getDb(), { provider: "postgresql" }),
     socialProviders: isGoogleConfigured()
       ? {

@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { NextRequest } from "next/server";
-import { ADMIN_USER, mockEnv, NORMAL_USER, state } from "./helpers";
+import { ADMIN_USER, getSessionUserSpy, mockEnv, NORMAL_USER, state } from "./helpers";
 
 let proxy: typeof import("../../proxy");
 
@@ -65,11 +65,55 @@ describe("proxy.ts", () => {
     expect((await call("/api/v1/me")).headers.get("x-middleware-next")).toBe("1");
   });
 
+  it("never looks up the session for public pages", async () => {
+    getSessionUserSpy.mockClear();
+    for (const path of ["/", "/privacy", "/jobs/3"]) await call(path);
+    expect(getSessionUserSpy).not.toHaveBeenCalled();
+    await call("/runs");
+    expect(getSessionUserSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("only asks browsers to upgrade requests when the request is HTTPS", async () => {
+    const plain = await call("/");
+    expect(plain.headers.get("content-security-policy")).not.toContain("upgrade-insecure-requests");
+    const forwarded = await proxy.proxy(
+      new NextRequest("http://localhost:3000/", { headers: { "x-forwarded-proto": "https" } }),
+    );
+    expect(forwarded.headers.get("content-security-policy")).toContain("upgrade-insecure-requests");
+    const secure = await proxy.proxy(new NextRequest("https://jobs.example.dev/"));
+    expect(secure.headers.get("content-security-policy")).toContain("upgrade-insecure-requests");
+  });
+
   it("does not touch public routes, even when signed out", async () => {
     state.user = null;
     for (const path of ["/", "/jobs/3", "/sign-in", "/api/v1/jobs", "/api/v1/webhooks/stripe"]) {
       expect((await call(path)).headers.get("x-middleware-next")).toBe("1");
     }
+  });
+
+  it("adds a nonce-based CSP to pages, with the same nonce in the request headers", async () => {
+    for (const path of ["/", "/privacy", "/jobs/3", "/runs"]) {
+      const res = await call(path);
+      const csp = res.headers.get("content-security-policy")!;
+      const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
+      expect(csp).toContain(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`);
+      expect(res.headers.get("x-middleware-request-x-nonce")).toBe(nonce);
+      expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(csp);
+    }
+    const a = (await call("/")).headers.get("content-security-policy");
+    const b = (await call("/")).headers.get("content-security-policy");
+    expect(a).not.toBe(b);
+  });
+
+  it("keeps the CSP on the 403 page rewrite and leaves API responses without a page CSP", async () => {
+    state.user = NORMAL_USER;
+    const page = await call("/sources");
+    expect(page.status).toBe(403);
+    expect(page.headers.get("content-security-policy")).toContain("'nonce-");
+    expect(page.headers.get("x-middleware-request-x-nonce")).toBeTruthy();
+    const api = await call("/api/v1/me");
+    expect(api.headers.get("content-security-policy")).toBeNull();
+    expect(api.headers.get("x-middleware-request-x-nonce")).toBeNull();
   });
 
   it("runs on every protected route and no others", () => {
@@ -85,5 +129,21 @@ describe("proxy.ts", () => {
       ]),
     );
     expect(proxy.config.matcher.some((m: string) => m.includes("webhooks"))).toBe(false);
+  });
+
+  it("has one page matcher that skips the API, Next internals and files with an extension", () => {
+    const pattern = proxy.config.matcher.find((m: string) => m.startsWith("/(("))!;
+    const re = new RegExp(`^${pattern}$`);
+    for (const path of ["/", "/privacy", "/jobs/3", "/sign-in", "/opengraph-image", "/nope"])
+      expect(re.test(path)).toBe(true);
+    for (const path of [
+      "/api/v1/jobs",
+      "/api/docs",
+      "/_next/static/chunks/a.js",
+      "/icon.svg",
+      "/robots.txt",
+      "/sitemap.xml",
+    ])
+      expect(re.test(path)).toBe(false);
   });
 });

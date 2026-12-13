@@ -87,23 +87,23 @@ function JobCard({
   const summary = summariseSources(job.sources, job.listingCount);
   const hiddenCount = job.sources.filter((s) => s.hidden).length;
   return (
-    <li className="card relative p-5 transition hover:border-gray-300 hover:shadow-sm">
+    <li className="card relative p-5 transition hover:border-line-strong hover:shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
           <button
             type="button"
             aria-haspopup="dialog"
             onClick={(e) => onOpen(job.clusterId, e.currentTarget)}
-            className="cursor-pointer text-left text-base font-semibold text-gray-900 hover:text-brand-700 focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-600 focus-visible:after:ring-offset-2"
+            className="cursor-pointer text-left text-base font-semibold text-fg hover:text-brand-link focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-600 focus-visible:after:ring-offset-2"
           >
             {job.title}
           </button>
-          <p className="mt-0.5 text-sm text-gray-700">
+          <p className="mt-0.5 text-sm text-body">
             {job.company}
-            {job.place && <span className="text-gray-500"> · {job.place}</span>}
+            {job.place && <span className="text-muted"> · {job.place}</span>}
           </p>
         </div>
-        {job.salary && <p className="shrink-0 text-sm font-semibold text-gray-900">{job.salary}</p>}
+        {job.salary && <p className="shrink-0 text-sm font-semibold text-fg">{job.salary}</p>}
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -117,9 +117,9 @@ function JobCard({
         )}
       </div>
 
-      {job.snippet && <p className="mt-3 line-clamp-2 text-sm text-gray-600">{job.snippet}</p>}
+      {job.snippet && <p className="mt-3 line-clamp-2 text-sm text-soft">{job.snippet}</p>}
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft pt-3 text-xs text-muted">
         <span>{job.postedAgo}</span>
         {hiddenCount > 0 && (
           <Badge
@@ -135,7 +135,7 @@ function JobCard({
           {summary.badges.map((b) => (
             <SourceBadge key={b.type} type={b.type} />
           ))}
-          {summary.more > 0 && <span className="font-medium text-gray-600">+{summary.more}</span>}
+          {summary.more > 0 && <span className="font-medium text-soft">+{summary.more}</span>}
           <span>{summary.label}</span>
         </span>
         <span className="ml-auto">

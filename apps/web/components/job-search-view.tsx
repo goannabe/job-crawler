@@ -60,8 +60,8 @@ export async function JobSearchView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{title}</h1>
-        <p className="mt-1 text-sm text-gray-600">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
+        <p className="mt-1 text-sm text-soft">
           {intro ?? (
             <>
               {stats.clusters.toLocaleString()} unique postings from {stats.jobs.toLocaleString()}{" "}
@@ -70,7 +70,7 @@ export async function JobSearchView({
                 <>
                   {" "}
                   ·{" "}
-                  <span className="font-medium text-brand-700">
+                  <span className="font-medium text-brand-link">
                     {stats.duplicates.toLocaleString()} duplicates merged
                   </span>
                 </>
@@ -90,14 +90,14 @@ export async function JobSearchView({
       {stats.jobs === 0 ? (
         <EmptyState title="No jobs yet">
           Go to{" "}
-          <Link href="/sources" className="font-medium text-brand-700 underline">
+          <Link href="/sources" className="font-medium text-brand-link underline">
             Crawl settings
           </Link>{" "}
           and press <em>Crawl now</em> (Greenhouse and Lever work without API keys).
         </EmptyState>
       ) : total === 0 ? (
         <EmptyState title="No jobs match these filters">
-          <Link href={pathname} className="font-medium text-brand-700 underline">
+          <Link href={pathname} className="font-medium text-brand-link underline">
             Clear filters
           </Link>
         </EmptyState>
@@ -105,7 +105,7 @@ export async function JobSearchView({
         <EmptyState title="That page doesn't exist">
           <Link
             href={pageHref(pathname, sp, pages)}
-            className="font-medium text-brand-700 underline"
+            className="font-medium text-brand-link underline"
           >
             Go to the last page ({pages})
           </Link>
@@ -113,7 +113,7 @@ export async function JobSearchView({
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-soft">
               {total.toLocaleString()} result{total === 1 ? "" : "s"}
               {pages > 1 && ` · page ${page} of ${pages}`}
             </p>

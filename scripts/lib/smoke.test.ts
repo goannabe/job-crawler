@@ -15,6 +15,7 @@ const reply = (status: number, type: string, body: unknown = {}) => ({
   status,
   headers: { get: (n: string) => (n === "content-type" ? type : null) },
   json: async () => body,
+  text: async () => (typeof body === "string" ? body : ""),
 });
 
 describe("resolveBaseUrl", () => {
@@ -38,6 +39,8 @@ describe("resolveBaseUrl", () => {
 describe("runHttpChecks", () => {
   const good = async (url: string) => {
     if (url.endsWith("/api/health")) return reply(200, "application/json", { status: "ok" });
+    if (url.endsWith("/robots.txt"))
+      return reply(200, "text/plain", `Sitemap: ${new URL(url).origin}/sitemap.xml`);
     if (url.endsWith("/") || url.endsWith("/software-engineering"))
       return reply(200, "text/html; charset=utf-8");
     if (url.includes("/api/v1/jobs")) return reply(200, "application/json", { data: [] });
@@ -71,6 +74,21 @@ describe("runHttpChecks", () => {
     expect(byName["home page"]!.ok).toBe(true);
   });
 
+  it("fails when robots.txt points at another host or has no sitemap", async () => {
+    const run = (body: string) =>
+      runHttpChecks("https://jobs.example.dev", async (u) =>
+        u.endsWith("/robots.txt") ? reply(200, "text/plain", body) : good(u),
+      );
+    const find = (rs: Awaited<ReturnType<typeof run>>) =>
+      rs.find((r) => r.name.startsWith("robots.txt"))!;
+    expect(find(await run("Sitemap: https://jobs.example.dev/sitemap.xml")).ok).toBe(true);
+    expect(find(await run("Sitemap: http://localhost:3000/sitemap.xml"))).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("localhost:3000"),
+    });
+    expect(find(await run("User-Agent: *")).detail).toBe("no Sitemap line");
+  });
+
   it("fails when the admin API answers anonymous callers", async () => {
     const results = await runHttpChecks("http://x", async (u) =>
       u.includes("/crawl/settings") ? reply(200, "application/json") : good(u),
@@ -82,6 +100,8 @@ describe("runHttpChecks", () => {
 describe("runHttpChecksWithRetry", () => {
   const healthy = (url: string) => {
     if (url.endsWith("/api/health")) return reply(200, "application/json", { status: "ok" });
+    if (url.endsWith("/robots.txt"))
+      return reply(200, "text/plain", `Sitemap: ${new URL(url).origin}/sitemap.xml`);
     if (url.endsWith("/") || url.endsWith("/software-engineering")) return reply(200, "text/html");
     if (url.includes("/api/v1/jobs")) return reply(200, "application/json", { data: [] });
     if (url.endsWith("openapi.json")) return reply(200, "application/json", { openapi: "3.1.0" });

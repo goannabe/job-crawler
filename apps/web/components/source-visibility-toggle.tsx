@@ -40,7 +40,7 @@ export function SourceVisibilityToggle({
 
   return (
     <div>
-      <label className="flex items-center gap-2 text-sm text-gray-700">
+      <label className="flex items-center gap-2 text-sm text-body">
         <input
           type="checkbox"
           checked={visible}
@@ -51,7 +51,7 @@ export function SourceVisibilityToggle({
         Shown on public site
       </label>
       {error && (
-        <p role="alert" className="mt-1 text-xs text-red-600">
+        <p role="alert" className="mt-1 text-xs text-danger">
           {error}
         </p>
       )}

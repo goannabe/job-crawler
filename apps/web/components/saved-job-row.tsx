@@ -67,21 +67,21 @@ export function SavedJobRow({ job }: { job: SavedJobRowData }) {
     <li className="card space-y-3 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-gray-900">
+          <h2 className="text-base font-semibold text-fg">
             {job.clusterId !== null ? (
-              <Link href={`/jobs/${job.clusterId}`} className="hover:text-brand-700">
+              <Link href={`/jobs/${job.clusterId}`} className="hover:text-brand-link">
                 {job.title}
               </Link>
             ) : (
               job.title
             )}
           </h2>
-          <p className="mt-0.5 text-sm text-gray-700">
+          <p className="mt-0.5 text-sm text-body">
             {job.company}
-            {job.location && <span className="text-gray-500"> · {job.location}</span>}
+            {job.location && <span className="text-muted"> · {job.location}</span>}
           </p>
           {job.clusterId === null && (
-            <p className="mt-1 text-xs text-amber-800">
+            <p className="mt-1 text-xs text-warn">
               This posting is no longer listed. Your saved copy is kept.
             </p>
           )}
@@ -99,7 +99,7 @@ export function SavedJobRow({ job }: { job: SavedJobRowData }) {
 
       <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
         <div>
-          <label htmlFor={statusId} className="block text-sm font-medium text-gray-700">
+          <label htmlFor={statusId} className="block text-sm font-medium text-body">
             Status
           </label>
           <select
@@ -122,7 +122,7 @@ export function SavedJobRow({ job }: { job: SavedJobRowData }) {
           </select>
         </div>
         <div>
-          <label htmlFor={notesId} className="block text-sm font-medium text-gray-700">
+          <label htmlFor={notesId} className="block text-sm font-medium text-body">
             Notes
           </label>
           <textarea
@@ -143,7 +143,7 @@ export function SavedJobRow({ job }: { job: SavedJobRowData }) {
       <p
         role="status"
         aria-live="polite"
-        className={`min-h-4 text-xs ${message?.tone === "error" ? "text-red-600" : "text-gray-500"}`}
+        className={`min-h-4 text-xs ${message?.tone === "error" ? "text-danger" : "text-muted"}`}
       >
         {message?.text ?? `Saved ${new Date(job.createdAt).toLocaleDateString("en-GB")}`}
       </p>

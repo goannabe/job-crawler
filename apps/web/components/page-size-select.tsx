@@ -15,7 +15,7 @@ export function PageSizeSelect({
 }) {
   const router = useRouter();
   return (
-    <label className="flex items-center gap-2 text-sm text-gray-600">
+    <label className="flex items-center gap-2 text-sm text-soft">
       <span>Per page</span>
       <select
         value={value}

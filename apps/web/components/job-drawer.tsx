@@ -138,7 +138,7 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
       <div
-        className="drawer-backdrop absolute inset-0 bg-gray-900/40"
+        className="drawer-backdrop absolute inset-0 bg-backdrop"
         onClick={() => onClose()}
         aria-hidden="true"
       />
@@ -147,10 +147,10 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="drawer-panel relative flex h-full w-full flex-col bg-white shadow-xl sm:max-w-2xl"
+        className="drawer-panel relative flex h-full w-full flex-col bg-surface shadow-xl sm:max-w-2xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
-          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-gray-900">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-fg">
             {heading}
           </h2>
           <div className="flex shrink-0 items-center gap-2">
@@ -159,7 +159,7 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
             )}
             <Link
               href={`/jobs/${jobId}`}
-              className="text-xs font-medium text-gray-500 underline hover:text-gray-900"
+              className="text-xs font-medium text-muted underline hover:text-fg"
             >
               Open full page
             </Link>
@@ -178,21 +178,21 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
         <div className="flex-1 overflow-y-auto px-5 py-5">
           {state.status === "loading" && (
             <div className="space-y-3" role="status" aria-live="polite">
-              <div className="h-4 w-1/2 animate-pulse rounded bg-gray-100" />
-              <div className="h-4 w-1/3 animate-pulse rounded bg-gray-100" />
-              <div className="h-32 animate-pulse rounded bg-gray-100" />
+              <div className="h-4 w-1/2 animate-pulse rounded bg-surface-sunken" />
+              <div className="h-4 w-1/3 animate-pulse rounded bg-surface-sunken" />
+              <div className="h-32 animate-pulse rounded bg-surface-sunken" />
             </div>
           )}
 
           {state.status === "not_found" && (
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-soft">
               This job is no longer available. It may have expired or been removed.
             </p>
           )}
 
           {state.status === "error" && (
             <div className="space-y-3" role="alert">
-              <p className="text-sm text-red-600">{state.message}</p>
+              <p className="text-sm text-danger">{state.message}</p>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -228,9 +228,9 @@ function JobBody({ job, main }: { job: JobDetailJson; main: JobListingJson }) {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-gray-700">
+        <p className="text-body">
           {main.company}
-          {place && <span className="text-gray-500"> · {place}</span>}
+          {place && <span className="text-muted"> · {place}</span>}
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {salary && <Badge tone="green">{salary}</Badge>}
@@ -240,11 +240,11 @@ function JobBody({ job, main }: { job: JobDetailJson; main: JobListingJson }) {
           )}
           {main.category && <Badge>{main.category}</Badge>}
         </div>
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-muted">
           Posted {timeAgo(main.postedAt)} · last seen {timeAgo(main.lastSeenAt)}
         </p>
         {main.salaryRaw && (
-          <p className="mt-1 text-xs text-gray-500">Salary as listed: {main.salaryRaw}</p>
+          <p className="mt-1 text-xs text-muted">Salary as listed: {main.salaryRaw}</p>
         )}
       </div>
 
@@ -252,13 +252,11 @@ function JobBody({ job, main }: { job: JobDetailJson; main: JobListingJson }) {
 
       {main.description && (
         <section>
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-            Description
-          </h3>
-          <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-gray-800">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted">Description</h3>
+          <div className="mt-3 whitespace-pre-line text-sm leading-relaxed text-body">
             {main.description}
           </div>
-          <p className="mt-4 text-xs text-gray-400">
+          <p className="mt-4 text-xs text-muted">
             Description may be a summary provided by the source. See the original listing for full
             details.
           </p>

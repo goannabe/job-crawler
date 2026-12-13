@@ -5,12 +5,15 @@ import { SOURCE_LABEL } from "@/lib/format";
 type Tone = "gray" | "green" | "amber" | "red" | "blue" | "violet";
 
 const TONES: Record<Tone, string> = {
-  gray: "bg-gray-100 text-gray-700 ring-gray-200",
-  green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  amber: "bg-amber-50 text-amber-800 ring-amber-200",
-  red: "bg-red-50 text-red-700 ring-red-200",
-  blue: "bg-sky-50 text-sky-700 ring-sky-200",
-  violet: "bg-violet-50 text-violet-700 ring-violet-200",
+  gray: "bg-surface-sunken text-body ring-line",
+  green:
+    "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-400/10 dark:text-emerald-300 dark:ring-emerald-400/30",
+  amber:
+    "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/30",
+  red: "bg-red-50 text-red-700 ring-red-200 dark:bg-red-400/10 dark:text-red-300 dark:ring-red-400/30",
+  blue: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-400/10 dark:text-sky-300 dark:ring-sky-400/30",
+  violet:
+    "bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-400/10 dark:text-violet-300 dark:ring-violet-400/30",
 };
 
 export function Badge({
@@ -45,7 +48,7 @@ export function SourceBadge({ type, children }: { type: SourceType; children?: R
 }
 
 export function StatusBadge({ status, title }: { status: string | null; title?: string }) {
-  if (!status) return <span className="text-gray-400">—</span>;
+  if (!status) return <span className="text-muted">—</span>;
   const tone: Tone =
     status === "succeeded"
       ? "green"
@@ -76,8 +79,8 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{title}</h1>
-        {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
+        {description && <p className="mt-1 text-sm text-soft">{description}</p>}
       </div>
       {actions && <div className="flex gap-2">{actions}</div>}
     </div>
@@ -87,8 +90,8 @@ export function PageHeader({
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="card px-6 py-14 text-center">
-      <p className="text-base font-medium text-gray-900">{title}</p>
-      {children && <div className="mt-2 text-sm text-gray-600">{children}</div>}
+      <p className="text-base font-medium text-fg">{title}</p>
+      {children && <div className="mt-2 text-sm text-soft">{children}</div>}
     </div>
   );
 }

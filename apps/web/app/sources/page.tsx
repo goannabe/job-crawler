@@ -28,16 +28,16 @@ export default async function SourcesPage() {
       <CrawlSettingsForm />
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">Sources</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Sources</h2>
         {list.length === 0 ? (
           <EmptyState title="No sources configured">
-            Run <code className="rounded bg-gray-100 px-1">npm run db:seed</code> to add the
+            Run <code className="rounded bg-surface-sunken px-1">npm run db:seed</code> to add the
             defaults.
           </EmptyState>
         ) : (
           <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+              <thead className="border-b border-line bg-surface-muted text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-4 py-3 font-medium">Source</th>
                   <th className="px-4 py-3 font-medium">Public site</th>
@@ -46,7 +46,7 @@ export default async function SourcesPage() {
                   <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-line-soft">
                 {list.map((s) => {
                   const { missing, remote } = envStatus(s.type);
                   return (
@@ -54,10 +54,10 @@ export default async function SourcesPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <SourceBadge type={s.type} />
-                          <span className="font-medium text-gray-900">{s.name}</span>
+                          <span className="font-medium text-fg">{s.name}</span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <code className="text-xs text-gray-500">{s.key}</code>
+                          <code className="text-xs text-muted">{s.key}</code>
                           {remote && (
                             <Badge tone="gray" title="Crawls run on GitHub Actions">
                               key set in GitHub Actions
@@ -79,11 +79,11 @@ export default async function SourcesPage() {
                         <SourceVisibilityToggle sourceKey={s.key} initial={s.publicVisible} />
                       </td>
                       <td className="px-4 py-3 tabular-nums">{s.jobCount.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-gray-600">{timeAgo(s.lastCrawledAt)}</td>
+                      <td className="px-4 py-3 text-soft">{timeAgo(s.lastCrawledAt)}</td>
                       <td className="max-w-56 px-4 py-3">
                         <StatusBadge status={s.lastRunStatus} title={s.lastRunError ?? undefined} />
                         {s.lastRunError && (
-                          <p className="mt-1 truncate text-xs text-red-600" title={s.lastRunError}>
+                          <p className="mt-1 truncate text-xs text-danger" title={s.lastRunError}>
                             {s.lastRunError}
                           </p>
                         )}

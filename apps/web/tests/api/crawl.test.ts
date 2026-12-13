@@ -64,6 +64,7 @@ beforeEach(async () => {
   getApifySpend.mockResolvedValue(apifySpend);
   delete envVars.APIFY_TOKEN;
   delete envVars.APIFY_ACTOR_ID;
+  delete envVars.APIFY_PROFILE;
   delete envVars.CRAWL_RUNNER;
 });
 
@@ -180,17 +181,17 @@ describe("GET /api/v1/crawl/settings", () => {
 
   it("reports the Apify spend estimate and that the connector is configured", async () => {
     envVars.APIFY_TOKEN = "tok";
-    const { APIFY_PROFILES } = await import("@ujc/core/adapters");
-    envVars.APIFY_ACTOR_ID = APIFY_PROFILES[0]!.actorIds[0];
+    envVars.APIFY_ACTOR_ID = "someone~job-listings";
     getCrawlSettings.mockResolvedValue(sample);
     const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
     expect(body.apifyConfigured).toBe(true);
     expect(body.apifySpend).toEqual(apifySpend);
   });
 
-  it("reports not configured for an actor without a profile", async () => {
+  it("reports not configured for an unknown profile", async () => {
     envVars.APIFY_TOKEN = "tok";
-    envVars.APIFY_ACTOR_ID = "someone/else";
+    envVars.APIFY_ACTOR_ID = "someone~job-listings";
+    envVars.APIFY_PROFILE = "nope";
     getCrawlSettings.mockResolvedValue(sample);
     const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
     expect(body.apifyConfigured).toBe(false);
@@ -292,9 +293,10 @@ describe("PATCH /api/v1/crawl/settings", () => {
     expect(updateCrawlSettings).not.toHaveBeenCalled();
   });
 
-  it("rejects switching Apify on for an actor without a profile", async () => {
+  it("rejects switching Apify on for an unknown profile", async () => {
     envVars.APIFY_TOKEN = "tok";
-    envVars.APIFY_ACTOR_ID = "someone/else";
+    envVars.APIFY_ACTOR_ID = "someone~job-listings";
+    envVars.APIFY_PROFILE = "nope";
     getCrawlSettings.mockResolvedValue(sample);
     const res = await patch({ providers: { apify: true } });
     expect(res.status).toBe(400);
@@ -339,9 +341,8 @@ describe("PATCH /api/v1/crawl/settings", () => {
   });
 
   it("lets an admin switch Apify on when it is configured", async () => {
-    const { APIFY_PROFILES } = await import("@ujc/core/adapters");
     envVars.APIFY_TOKEN = "tok";
-    envVars.APIFY_ACTOR_ID = APIFY_PROFILES[0]!.actorIds[0];
+    envVars.APIFY_ACTOR_ID = "someone~job-listings";
     updateCrawlSettings.mockResolvedValue(sample);
     const res = await patch({ providers: { apify: true } });
     expect(res.status).toBe(200);

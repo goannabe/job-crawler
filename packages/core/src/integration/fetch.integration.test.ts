@@ -32,7 +32,6 @@ jest.doMock("../adapters", () => {
 });
 
 import { updateCrawlSettings } from "../services/crawl-settings";
-import { jobsDefaultProfile } from "../adapters/apify/profiles/jobs-default";
 import { createSource, db, disconnect, ghPayload, leverPayload, resetDb, silent } from "./helpers";
 
 let enqueueAllEnabled: typeof import("../pipeline").enqueueAllEnabled;
@@ -469,18 +468,24 @@ describe("enqueueAllEnabled", () => {
 });
 
 describe("runFetch skipping", () => {
-  const saved = { token: process.env.APIFY_TOKEN, actor: process.env.APIFY_ACTOR_ID };
+  const saved = {
+    token: process.env.APIFY_TOKEN,
+    actor: process.env.APIFY_ACTOR_ID,
+    profile: process.env.APIFY_PROFILE,
+  };
   beforeEach(async () => {
     await resetDb();
     batches = [];
     failWith = null;
     skipWith = null;
+    delete process.env.APIFY_PROFILE;
     resetEnvCache();
   });
   afterAll(async () => {
     for (const [k, v] of [
       ["APIFY_TOKEN", saved.token],
       ["APIFY_ACTOR_ID", saved.actor],
+      ["APIFY_PROFILE", saved.profile],
     ] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -492,6 +497,7 @@ describe("runFetch skipping", () => {
   it("records a note and succeeds when the Apify connector is not configured", async () => {
     delete process.env.APIFY_TOKEN;
     delete process.env.APIFY_ACTOR_ID;
+    delete process.env.APIFY_PROFILE;
     resetEnvCache();
     const source = await createSource("apify", "apify", {});
     const run = await db().crawlRun.create({ data: { sourceId: source.id } });
@@ -507,21 +513,22 @@ describe("runFetch skipping", () => {
     ).toBeNull();
   });
 
-  it("skips an actor that has no profile", async () => {
+  it("skips an unknown profile", async () => {
     process.env.APIFY_TOKEN = "tok_test";
-    process.env.APIFY_ACTOR_ID = "someone/else";
+    process.env.APIFY_ACTOR_ID = "someone~job-listings";
+    process.env.APIFY_PROFILE = "nope";
     resetEnvCache();
     const source = await createSource("apify", "apify", {});
     const run = await db().crawlRun.create({ data: { sourceId: source.id } });
     await runFetch(source.id, run.id, async () => undefined, silent);
     const done = await db().crawlRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(done.status).toBe("succeeded");
-    expect(done.note).toContain("no profile for this Apify actor");
+    expect(done.note).toContain("unknown APIFY_PROFILE");
   });
 
   it("records the adapter's skip note and leaves lastCrawledAt alone", async () => {
     process.env.APIFY_TOKEN = "tok_test";
-    process.env.APIFY_ACTOR_ID = jobsDefaultProfile.actorIds[0];
+    process.env.APIFY_ACTOR_ID = "someone~job-listings";
     resetEnvCache();
     skipWith = "Apify monthly credit guard: over budget";
     const source = await createSource("apify", "apify", {});
@@ -537,7 +544,7 @@ describe("runFetch skipping", () => {
 
   it("hands the adapter the source's last crawl time", async () => {
     process.env.APIFY_TOKEN = "tok_test";
-    process.env.APIFY_ACTOR_ID = jobsDefaultProfile.actorIds[0];
+    process.env.APIFY_ACTOR_ID = "someone~job-listings";
     resetEnvCache();
     const last = new Date("2026-12-09T06:00:00Z");
     const source = await createSource("apify", "apify", {});

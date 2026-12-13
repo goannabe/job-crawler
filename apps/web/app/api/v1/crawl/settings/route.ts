@@ -46,7 +46,7 @@ export const PATCH = apiRoute({ limit: "write", admin: true }, async (req) => {
     const current = await getCrawlSettings();
     if (!current.providers.apify)
       throw new BadRequestError(
-        "Apify is not configured: set APIFY_TOKEN and APIFY_ACTOR_ID (the actor needs a profile) before switching it on.",
+        "Apify is not configured: set APIFY_TOKEN and APIFY_ACTOR_ID (and APIFY_PROFILE, if set, must name a known profile) before switching it on.",
         "apify_not_configured",
       );
   }

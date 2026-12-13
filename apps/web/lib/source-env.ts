@@ -16,11 +16,19 @@ export function sourceEnvStatus(
 }
 
 export function apifyConfigured(
-  vars: { APIFY_TOKEN?: Env["APIFY_TOKEN"]; APIFY_ACTOR_ID?: Env["APIFY_ACTOR_ID"] },
+  vars: {
+    APIFY_TOKEN?: Env["APIFY_TOKEN"];
+    APIFY_ACTOR_ID?: Env["APIFY_ACTOR_ID"];
+    APIFY_PROFILE?: string;
+  },
   runner: "queue" | "github",
 ): boolean {
   return (
     runner === "github" ||
-    apifyStatus({ APIFY_TOKEN: vars.APIFY_TOKEN, APIFY_ACTOR_ID: vars.APIFY_ACTOR_ID }).configured
+    apifyStatus({
+      APIFY_TOKEN: vars.APIFY_TOKEN,
+      APIFY_ACTOR_ID: vars.APIFY_ACTOR_ID,
+      APIFY_PROFILE: vars.APIFY_PROFILE,
+    }).configured
   );
 }

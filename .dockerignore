@@ -1,5 +1,4 @@
-.git
-.github
+.*
 **/node_modules
 **/.next
 **/dist
@@ -10,12 +9,10 @@
 packages/core/src/generated
 **/.env*
 !**/.env.example
-.claude
-.impeccable
 output
 **/*.md
 !README.md
-.DS_Store
+**/.DS_Store
 npm-debug.log*
 **/Dockerfile*
 docker-compose*.yml

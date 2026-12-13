@@ -23,8 +23,7 @@ import {
 import { jobsDefaultProfile } from "./apify/profiles/jobs-default";
 import type { CrawlContext } from "./types";
 
-const ACTOR = jobsDefaultProfile.actorIds[0]!;
-const ACTOR_TILDE = jobsDefaultProfile.actorIds[1]!;
+const ACTOR = "someone~job-listings";
 const NOW = new Date("2026-12-10T12:00:00Z");
 
 const settings = (over: Partial<CrawlSettings["search"]> = {}): CrawlSettings => ({
@@ -158,23 +157,25 @@ function harness(
 }
 
 describe("profile registry", () => {
-  it("matches both id forms, case-insensitively", () => {
-    expect(findApifyProfile(ACTOR)?.id).toBe("jobs-default");
-    expect(findApifyProfile(ACTOR_TILDE)?.id).toBe("jobs-default");
-    expect(findApifyProfile(ACTOR_TILDE.toUpperCase())?.id).toBe("jobs-default");
+  it("defaults to the jobs-default profile and matches ids case-insensitively", () => {
+    expect(findApifyProfile(undefined)?.id).toBe("jobs-default");
+    expect(findApifyProfile("")?.id).toBe("jobs-default");
+    expect(findApifyProfile("JOBS-Default")?.id).toBe("jobs-default");
   });
 
-  it("returns null for an unknown or missing actor", () => {
-    expect(findApifyProfile("someone/else")).toBeNull();
-    expect(findApifyProfile(undefined)).toBeNull();
-    expect(findApifyProfile("")).toBeNull();
+  it("returns null for an unknown profile", () => {
+    expect(findApifyProfile("nope")).toBeNull();
   });
 
-  it("counts an actor without a profile as not configured", () => {
-    const status = apifyStatus({ APIFY_TOKEN: "t", APIFY_ACTOR_ID: "someone/else" });
+  it("counts an unknown profile as not configured", () => {
+    const status = apifyStatus({
+      APIFY_TOKEN: "t",
+      APIFY_ACTOR_ID: ACTOR,
+      APIFY_PROFILE: "nope",
+    });
     expect(status).toEqual({
       configured: false,
-      reason: expect.stringContaining("no profile for this Apify actor"),
+      reason: expect.stringContaining("unknown APIFY_PROFILE"),
     });
   });
 
@@ -364,6 +365,19 @@ describe("datePostedWindow", () => {
 });
 
 describe("apify crawl", () => {
+  it("calls the actor in the owner~name form when the id is given as owner/name", async () => {
+    const h = harness({
+      fake: fakeApify({ pollsBeforeDone: 1 }),
+      ctx: {
+        lastCrawledAt: null,
+        budget: 10,
+        env: configuredEnv({ APIFY_ACTOR_ID: "someone/job-listings" }),
+      },
+    });
+    await h.run();
+    expect(h.fake.calls[0]!.url).toContain("/acts/someone~job-listings/runs?");
+  });
+
   it("starts the run with the capped input, polls, reads the dataset and strips people", async () => {
     const h = harness({
       fake: fakeApify({ pollsBeforeDone: 2 }),
@@ -373,7 +387,7 @@ describe("apify crawl", () => {
 
     const start = h.fake.calls[0]!;
     expect(start.method).toBe("POST");
-    expect(start.url).toContain(`/acts/${ACTOR_TILDE}/runs?`);
+    expect(start.url).toContain(`/acts/${ACTOR}/runs?`);
     const q = new URL(start.url).searchParams;
     expect(q.get("maxItems")).toBe("10");
     expect(q.get("maxTotalChargeUsd")).toBe("0.0250");
@@ -444,10 +458,10 @@ describe("apify crawl", () => {
     expect(h.fake.calls).toHaveLength(0);
   });
 
-  it("skips an actor with no profile", async () => {
-    const h = harness({ ctx: { env: configuredEnv({ APIFY_ACTOR_ID: "other/actor" }) } });
+  it("skips an unknown profile", async () => {
+    const h = harness({ ctx: { env: configuredEnv({ APIFY_PROFILE: "nope" }) } });
     expect(await h.run()).toEqual([]);
-    expect(h.skips[0]).toContain("no profile for this Apify actor");
+    expect(h.skips[0]).toContain("unknown APIFY_PROFILE");
     expect(h.fake.calls).toHaveLength(0);
   });
 

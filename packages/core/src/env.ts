@@ -25,6 +25,7 @@ const schema = z.object({
   REED_API_KEY: optionalSecret,
   APIFY_TOKEN: optionalSecret,
   APIFY_ACTOR_ID: optionalSecret,
+  APIFY_PROFILE: z.preprocess(blankToUndefined, z.string().trim().min(1).default("jobs-default")),
 
   BETTER_AUTH_SECRET: optionalSecret,
   BETTER_AUTH_URL: z.string().trim().min(1).default("http://localhost:3000"),

@@ -100,6 +100,43 @@ describe("every guarded route is covered by the proxy and by an in-route check",
       expect(requiredRole(p.url)).toBeNull();
   });
 
+  it("reads the viewer on every public job route so results depend on the role", () => {
+    for (const route of ["/api/v1/jobs", "/api/v1/jobs/[clusterId]", "/api/v1/stats"]) {
+      const r = routes.find((x) => x.route === route)!;
+      expect(r.source).toContain("viewer: true");
+      expect(r.source).toContain("scopeFor(user?.role)");
+      expect(r.source).toContain('export const dynamic = "force-dynamic"');
+    }
+  });
+
+  it("renders every page and route that reads jobs per request, never statically", () => {
+    const viewerDependent = [
+      ...routes.filter((r) => r.source.includes("viewer: true") || r.source.includes("user: true")),
+      ...pages.filter((p) => /scopeFor|currentUser|requireUserPage/.test(p.source)),
+    ];
+    expect(viewerDependent.length).toBeGreaterThan(5);
+    for (const entry of viewerDependent)
+      expect(entry.source).toContain('export const dynamic = "force-dynamic"');
+  });
+
+  it("uses no Next.js data cache anywhere in the app", () => {
+    const files = [
+      APP,
+      path.resolve(__dirname, "../../lib"),
+      path.resolve(__dirname, "../../components"),
+    ]
+      .flatMap(walk)
+      .filter((f) => /\.(ts|tsx)$/.test(f));
+    const offenders = files.filter((f) =>
+      /unstable_cache|["']use cache["']|cacheLife|cacheTag|revalidate\s*=|force-cache|next:\s*\{\s*revalidate/.test(
+        readFileSync(f, "utf8"),
+      ),
+    );
+    expect(offenders).toEqual([]);
+    const config = readFileSync(path.resolve(__dirname, "../../next.config.ts"), "utf8");
+    expect(config).not.toMatch(/cacheComponents|staleTimes/);
+  });
+
   it("exempts only the Stripe webhook from the cross-site check, and it verifies a signature", async () => {
     const exempt = routes.filter((r) => /csrf:\s*false/.test(r.source)).map((r) => r.route);
     expect(exempt).toEqual(["/api/v1/webhooks/stripe"]);
@@ -117,6 +154,8 @@ describe("every guarded route is covered by the proxy and by an in-route check",
         "/api/v1/crawl/run",
         "/api/v1/crawl/runs",
         "/api/v1/crawl/settings",
+        "/api/v1/sources",
+        "/api/v1/sources/[key]",
         "/api/v1/me",
         "/api/v1/me/saved-jobs",
         "/api/v1/me/saved-jobs/[id]",

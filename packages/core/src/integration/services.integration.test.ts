@@ -32,8 +32,8 @@ describe("searchJobs", () => {
     const merged = res.results.find((r) => r.title === "Senior Backend Engineer")!;
     expect(merged.listingCount).toBe(2);
     expect(merged.sources).toEqual([
-      { type: "greenhouse", name: "greenhouse-acme", count: 1 },
-      { type: "lever", name: "lever-acme", count: 1 },
+      { type: "greenhouse", name: "greenhouse-acme", count: 1, hidden: false },
+      { type: "lever", name: "lever-acme", count: 1, hidden: false },
     ]);
     expect(merged).not.toHaveProperty("listings");
   });
@@ -278,7 +278,9 @@ describe("search result source summary", () => {
     const res = await search({});
     expect(res.total).toBe(1);
     expect(res.data[0]!.listingCount).toBe(5);
-    expect(res.data[0]!.sources).toEqual([{ type: "reed", name: "reed-software", count: 5 }]);
+    expect(res.data[0]!.sources).toEqual([
+      { type: "reed", name: "reed-software", count: 5, hidden: false },
+    ]);
     const detail = await getJob(res.data[0]!.clusterId);
     expect(detail?.jobs).toHaveLength(5);
   });

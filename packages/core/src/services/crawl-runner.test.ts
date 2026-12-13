@@ -141,6 +141,25 @@ describe("dispatchGithubCrawl", () => {
     expect(f.calls).toHaveLength(0);
   });
 
+  it.each([".hidden", "_x", "-x", "--all", "a".repeat(101), ""])(
+    "rejects source key %j that the workflow would refuse",
+    async (key) => {
+      const { dispatchGithubCrawl } = await load();
+      const f = fakeFetch(204);
+      await expect(
+        dispatchGithubCrawl({ source: key }, { env: baseEnv, fetch: f.fetch }),
+      ).rejects.toMatchObject({ code: "invalid_source_key" });
+      expect(f.calls).toHaveLength(0);
+    },
+  );
+
+  it("accepts a key with dots, hyphens and underscores after the first character", async () => {
+    const { dispatchGithubCrawl } = await load();
+    const f = fakeFetch(204);
+    await dispatchGithubCrawl({ source: "a.b_c-1" }, { env: baseEnv, fetch: f.fetch });
+    expect(f.calls).toHaveLength(1);
+  });
+
   it.each([401, 403, 404, 422, 500])(
     "turns GitHub status %i into a 503-style error that never contains the token",
     async (status) => {

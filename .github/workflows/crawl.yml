@@ -1,0 +1,108 @@
+name: Crawl
+
+on:
+  schedule:
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Source key to crawl (leave empty to crawl all enabled sources)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  crawl:
+    name: Crawl sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run crawl
+        env:
+          SOURCE_INPUT: ${{ inputs.source }}
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+          REED_API_KEY: ${{ secrets.REED_API_KEY }}
+          CRAWLER_USER_AGENT: ${{ secrets.CRAWLER_USER_AGENT }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_ACTOR_ID: ${{ secrets.APIFY_ACTOR_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DIRECT_DATABASE_URL}" ]; then
+            echo "::error::The DIRECT_DATABASE_URL secret is missing from the production environment."
+            exit 1
+          fi
+          for optional in REED_API_KEY CRAWLER_USER_AGENT REDIS_URL APIFY_TOKEN APIFY_ACTOR_ID; do
+            if [ -z "${!optional}" ]; then
+              unset "${optional}"
+            fi
+          done
+          source_key="${SOURCE_INPUT:-}"
+          crawl_args=(--all --inline)
+          if [ -n "${source_key}" ]; then
+            if ! [[ "${source_key}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+              echo "::error::Invalid source key. Use letters, digits, dots, hyphens and underscores only (up to 100 characters, starting with a letter or digit)."
+              exit 1
+            fi
+            crawl_args=("${source_key}" --inline)
+            echo "Crawling source ${source_key}."
+          else
+            echo "Crawling all enabled sources."
+          fi
+          log_file="${RUNNER_TEMP}/crawl.log"
+          echo "CRAWL_LOG=${log_file}" >> "${GITHUB_ENV}"
+          cd apps/worker
+          exec node --import tsx src/crawl.ts "${crawl_args[@]}" > >(tee "${log_file}") 2>&1
+
+      - name: Write summary
+        if: always()
+        run: |
+          sleep 2
+          {
+            echo "## Crawl"
+            echo
+            if [ -n "${CRAWL_LOG:-}" ] && [ -f "${CRAWL_LOG}" ]; then
+              results="$(grep -E ': (ok,|FAILED|already in flight)|^Inline crawl finished' "${CRAWL_LOG}" | sed -E 's/(: FAILED).*/\1/' || true)"
+              if [ -n "${results}" ]; then
+                echo '```'
+                echo "${results}"
+                echo '```'
+              else
+                echo "No per-source results; see the Run crawl step log."
+              fi
+            else
+              echo "No crawl output was recorded. The run stopped before the crawl started."
+            fi
+            echo
+            echo "Job outcome: ${JOB_STATUS}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+        env:
+          JOB_STATUS: ${{ job.status }}

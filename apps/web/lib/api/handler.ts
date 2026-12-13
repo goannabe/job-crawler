@@ -6,7 +6,7 @@ import {
   UpstreamError,
 } from "@ujc/core/errors";
 import type { SessionUser } from "@ujc/core/auth";
-import { requireAdmin, requireUser } from "./admin";
+import { optionalUser, requireAdmin, requireUser } from "./admin";
 import { checkSameOrigin } from "./csrf";
 import { ApiError, errorResponse } from "./http";
 import { checkRateLimit, rateLimitHeaders, type RateLimitKind } from "./rate-limit";
@@ -15,8 +15,11 @@ export interface RouteOptions {
   limit: RateLimitKind;
   admin?: boolean;
   user?: boolean;
+  viewer?: boolean;
   csrf?: boolean;
 }
+
+const VIEWER_HEADERS = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 
 export function toErrorResponse(err: unknown): Response {
   if (err instanceof ApiError)
@@ -49,13 +52,17 @@ export function apiRoute<Ctx = unknown>(
           ? await requireAdmin(req)
           : options.user
             ? await requireUser(req)
-            : null;
+            : options.viewer
+              ? await optionalUser(req)
+              : null;
         response = await fn(req, ctx, user);
       } catch (err) {
         response = toErrorResponse(err);
       }
     }
     for (const [k, v] of Object.entries(headers)) response.headers.set(k, v);
+    if (options.viewer)
+      for (const [k, v] of Object.entries(VIEWER_HEADERS)) response.headers.set(k, v);
     return response;
   };
 }

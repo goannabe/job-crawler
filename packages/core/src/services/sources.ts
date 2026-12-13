@@ -6,6 +6,7 @@ export interface SourceSummary {
   key: string;
   name: string;
   type: SourceType;
+  publicVisible: boolean;
   lastCrawledAt: Date | null;
   jobCount: number;
   lastRunStatus: string | null;
@@ -29,6 +30,7 @@ export async function listSources(): Promise<SourceSummary[]> {
     key: s.key,
     name: s.name,
     type: s.type,
+    publicVisible: s.publicVisible,
     lastCrawledAt: s.lastCrawledAt,
     jobCount: s._count.jobs,
     lastRunStatus: s.crawlRuns[0]?.status ?? null,

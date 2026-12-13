@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { isSupporter, listSavedIndex } from "@ujc/core/services";
+import { isSupporter, listSavedIndex, scopeFor } from "@ujc/core/services";
 import { NavLinks } from "@/components/client";
 import { SavedJobsProvider } from "@/components/saved-jobs-context";
 import { UserMenu } from "@/components/user-menu";
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   const [saved, supporter] = user
-    ? await Promise.all([listSavedIndex(user.id), isSupporter(user.id)])
+    ? await Promise.all([listSavedIndex(user.id, scopeFor(user.role)), isSupporter(user.id)])
     : [[], false];
   return (
     <html lang="en-GB">

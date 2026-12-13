@@ -7,11 +7,13 @@ export interface ListingRow {
   city: string | null;
   region: string | null;
   postedAt: Date | string | null;
+  hidden?: boolean;
 }
 
 export interface ListingGroup {
   sourceName: string;
   sourceType: string;
+  hidden: boolean;
   rows: ListingRow[];
 }
 
@@ -30,6 +32,7 @@ export function groupListings(listings: ListingRow[]): ListingGroup[] {
     const group = groups.get(l.sourceName) ?? {
       sourceName: l.sourceName,
       sourceType: l.sourceType,
+      hidden: l.hidden === true,
       rows: [],
     };
     group.rows.push(l);

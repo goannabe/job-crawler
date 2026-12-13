@@ -32,6 +32,7 @@ export function mockEnv() {
   }));
   jest.doMock("@ujc/core/auth", () => ({
     getSessionUser: async () => state.user,
+    getOptionalSessionUser: async () => state.user,
   }));
 }
 

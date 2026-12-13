@@ -1,5 +1,5 @@
 import type { SourceType } from "@ujc/core/types";
-import { SourceBadge } from "@/components/ui";
+import { Badge, SourceBadge } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
 import { groupListings, locationLabel, type ListingRow } from "@/lib/listings";
 
@@ -24,6 +24,14 @@ export function ListingGroups({ listings }: { listings: ListingRow[] }) {
             <div className="flex items-center gap-2">
               <SourceBadge type={g.sourceType as SourceType} />
               <span className="text-sm font-medium text-gray-900">{g.sourceName}</span>
+              {g.hidden && (
+                <Badge
+                  tone="amber"
+                  title="Only admins see this: the source is hidden from the public site"
+                >
+                  Hidden from public
+                </Badge>
+              )}
               <span className="text-xs text-gray-500">
                 {g.rows.length} listing{g.rows.length === 1 ? "" : "s"}
               </span>

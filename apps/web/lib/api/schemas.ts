@@ -14,6 +14,7 @@ import {
   RUN_STATUSES,
   savedJobCreateSchema,
   savedJobPatchSchema,
+  sourceVisibilityPatchSchema,
 } from "@ujc/core/services";
 import { APP_CONFIG } from "@ujc/core/config";
 import { z } from "zod";
@@ -93,6 +94,10 @@ const clusterSource = z.object({
   type: z.enum(SOURCE_TYPES),
   name: z.string(),
   count: z.number().int().meta({ description: "Listings of this job on this source" }),
+  hidden: z.boolean().meta({
+    description:
+      "True when the source is hidden from the public site. Only ever true for admins, who see hidden sources; everyone else never receives them",
+  }),
 });
 
 export const jobSearchResultSchema = z.object({
@@ -149,6 +154,10 @@ export const jobListingDetailSchema = z.object({
   lastSeenAt: z.date(),
   sourceName: z.string(),
   sourceType: z.enum(SOURCE_TYPES),
+  hidden: z.boolean().meta({
+    description:
+      "True when this listing's source is hidden from the public site. Only ever true for admins",
+  }),
 });
 
 export const jobDetailSchema = z.object({
@@ -163,6 +172,29 @@ export const statsSchema = z.object({
   duplicates: z.number().int(),
   sources: z.number().int(),
 });
+
+export const sourceSummarySchema = z.object({
+  id: z.number().int(),
+  key: z.string(),
+  name: z.string(),
+  type: z.enum(SOURCE_TYPES),
+  publicVisible: z.boolean().meta({
+    description: "False when postings from this source are shown to admins only",
+  }),
+  lastCrawledAt: z.date().nullable(),
+  jobCount: z.number().int(),
+  lastRunStatus: z.string().nullable(),
+  lastRunError: z.string().nullable(),
+});
+
+export const sourceListSchema = z.object({ data: z.array(sourceSummarySchema) });
+
+export const sourceVisibilityResultSchema = z.object({
+  key: z.string(),
+  publicVisible: z.boolean(),
+});
+
+export { sourceVisibilityPatchSchema };
 
 export const runSchema = z.object({
   id: z.number().int(),
@@ -240,7 +272,7 @@ export const crawlSettingsViewSchema = crawlSettingsSchema.extend({
     }),
   apifyConfigured: z.boolean().meta({
     description:
-      "Read-only. False when APIFY_TOKEN or APIFY_ACTOR_ID is missing or the actor has no profile; the Apify provider then skips its runs",
+      "Read-only. With crawlRunner queue: false when APIFY_TOKEN or APIFY_ACTOR_ID is missing or the actor has no profile, and the Apify provider then skips its runs. With crawlRunner github: always true, because the token lives in the GitHub Actions secrets and cannot be checked from the web app",
   }),
   crawlRunner: z.enum(["queue", "github"]).meta({
     description:

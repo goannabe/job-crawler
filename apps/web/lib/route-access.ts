@@ -8,7 +8,7 @@ export type Access =
 
 const ADMIN_PAGES = ["/sources", "/runs"];
 const USER_PAGES = ["/account"];
-const ADMIN_API = ["/api/v1/crawl"];
+const ADMIN_API = ["/api/v1/crawl", "/api/v1/sources"];
 const USER_API = ["/api/v1/me", "/api/v1/billing"];
 
 const under = (pathname: string, prefixes: string[]) =>

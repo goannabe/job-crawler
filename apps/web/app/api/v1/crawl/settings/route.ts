@@ -1,4 +1,3 @@
-import { apifyStatus } from "@ujc/core/adapters";
 import { env } from "@ujc/core/env";
 import { BadRequestError } from "@ujc/core/errors";
 import {
@@ -12,6 +11,7 @@ import {
 import { apiRoute } from "@/lib/api/handler";
 import { parseJsonBody } from "@/lib/api/http";
 import { crawlSettingsPatchSchema, fixedSettings } from "@/lib/api/schemas";
+import { apifyConfigured } from "@/lib/source-env";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ async function readOnlyView() {
     crawlRunner: runner,
     workflowSchedule: runner === "github" ? workflowSchedule() : null,
     apifySpend: await getApifySpend(),
-    apifyConfigured: apifyStatus(env()).configured,
+    apifyConfigured: apifyConfigured(env(), runner),
   };
 }
 
@@ -42,7 +42,7 @@ export const PATCH = apiRoute({ limit: "write", admin: true }, async (req) => {
       `The schedule is set in ${workflowSchedule().file} and cannot be changed here. Edit that file and deploy.`,
       "schedule_managed_by_workflow",
     );
-  if (patch.providers?.apify === true && !apifyStatus(env()).configured) {
+  if (patch.providers?.apify === true && !apifyConfigured(env(), crawlRunner(env()))) {
     const current = await getCrawlSettings();
     if (!current.providers.apify)
       throw new BadRequestError(

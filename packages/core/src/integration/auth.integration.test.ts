@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@jest/globals";
-import { getAuth, getSessionUser, isGoogleConfigured, resetAuth } from "../auth";
+import {
+  getAuth,
+  getOptionalSessionUser,
+  getSessionUser,
+  isGoogleConfigured,
+  resetAuth,
+} from "../auth";
 import { resetEnvCache } from "../env";
 import { createUser, db, disconnect, resetDb, sessionHeadersFor } from "./helpers";
 
@@ -22,6 +28,24 @@ afterAll(async () => {
   resetEnvCache();
   resetAuth();
   await disconnect();
+});
+
+describe("getOptionalSessionUser against real Postgres", () => {
+  it("is null without a session cookie, with an unrelated cookie, and with a forged one", async () => {
+    expect(await getOptionalSessionUser(new Headers())).toBeNull();
+    expect(await getOptionalSessionUser(new Headers({ cookie: "theme=dark" }))).toBeNull();
+    const u = await createUser("someone@example.com");
+    const cookie = (await sessionHeadersFor(u.id)).get("cookie")!;
+    const forged = new Headers({ cookie: cookie.slice(0, -6) + "AAAAAA" });
+    expect(await getOptionalSessionUser(forged)).toBeNull();
+  });
+
+  it("returns the user and role for a valid session", async () => {
+    const admin = await createUser("admin@example.com");
+    const normal = await createUser("someone@example.com");
+    expect((await getOptionalSessionUser(await sessionHeadersFor(admin.id)))?.role).toBe("admin");
+    expect((await getOptionalSessionUser(await sessionHeadersFor(normal.id)))?.role).toBe("user");
+  });
 });
 
 describe("getSessionUser against real Postgres", () => {

@@ -21,7 +21,7 @@ export interface JobCardData {
   snippet: string | null;
   postedAgo: string;
   listingCount: number;
-  sources: { type: SourceType; name: string; count: number }[];
+  sources: { type: SourceType; name: string; count: number; hidden: boolean }[];
 }
 
 export function JobList({ jobs }: { jobs: JobCardData[] }) {
@@ -85,6 +85,7 @@ function JobCard({
   onOpen: (id: number, trigger: HTMLElement) => void;
 }) {
   const summary = summariseSources(job.sources, job.listingCount);
+  const hiddenCount = job.sources.filter((s) => s.hidden).length;
   return (
     <li className="card relative p-5 transition hover:border-gray-300 hover:shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -120,6 +121,16 @@ function JobCard({
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500">
         <span>{job.postedAgo}</span>
+        {hiddenCount > 0 && (
+          <Badge
+            tone="amber"
+            title="Only admins see this: the source is hidden from the public site"
+          >
+            {hiddenCount === job.sources.length
+              ? "Hidden from public"
+              : "Some listings hidden from public"}
+          </Badge>
+        )}
         <span className="flex flex-wrap items-center gap-1.5">
           {summary.badges.map((b) => (
             <SourceBadge key={b.type} type={b.type} />

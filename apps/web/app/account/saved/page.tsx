@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { listSavedJobs } from "@ujc/core/services";
+import { listSavedJobs, scopeFor } from "@ujc/core/services";
 import { SAVED_JOB_STATUSES, type SavedJobStatus } from "@ujc/core/types";
 import { Pagination } from "@/components/pagination";
 import { SavedJobRow, STATUS_LABEL } from "@/components/saved-job-row";
@@ -21,7 +21,7 @@ export default async function SavedJobsPage({ searchParams }: { searchParams: Pr
     : undefined;
   const pageRaw = one(sp.page);
   const page = pageRaw && /^\d+$/.test(pageRaw) ? Number(pageRaw) : 1;
-  const result = await listSavedJobs(user.id, { status, page, pageSize: 20 });
+  const result = await listSavedJobs(user.id, { status, page, pageSize: 20 }, scopeFor(user.role));
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
 
   const tab = (active: boolean) =>

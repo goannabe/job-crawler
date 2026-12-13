@@ -8,6 +8,8 @@ describe("requiredRole", () => {
     ["/runs/5", "admin"],
     ["/api/v1/crawl/settings", "admin"],
     ["/api/v1/crawl/run", "admin"],
+    ["/api/v1/sources", "admin"],
+    ["/api/v1/sources/reed-software", "admin"],
     ["/account/saved", "user"],
     ["/account/billing", "user"],
     ["/api/v1/me", "user"],

@@ -32,6 +32,7 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - **Auth and payments:** Better Auth (Google sign-in), Stripe
 - **Testing and CI:** Jest, GitHub Actions
 - **Hosting:** Vercel, Neon (Postgres), Upstash (Redis); Docker Compose for running it all locally
+- **Deploys:** every merge to `main` that passes CI runs the database migrations, deploys to Vercel and smoke-tests the live site (`.github/workflows/deploy.yml`); `/api/health` reports 503 if the database is missing a migration
 
 ## Getting started
 

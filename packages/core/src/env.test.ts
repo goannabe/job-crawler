@@ -50,3 +50,15 @@ describe("deployment env", () => {
     expect(() => parseEnv({ CRAWL_RUNNER: "kubernetes" })).toThrow();
   });
 });
+
+describe("crawler identity", () => {
+  it("defaults to the project repository URL", () => {
+    expect(parseEnv({}).CRAWLER_USER_AGENT).toBe(
+      "UKJobCrawler/0.1 (+https://github.com/goannabe/job-crawler)",
+    );
+  });
+
+  it("can be overridden", () => {
+    expect(parseEnv({ CRAWLER_USER_AGENT: "Other/1.0" }).CRAWLER_USER_AGENT).toBe("Other/1.0");
+  });
+});

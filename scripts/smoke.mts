@@ -50,12 +50,21 @@ if (!httpOnly) {
 }
 
 if (wantHttp) {
-  const { resolveBaseUrl, runHttpChecks } = await import(
+  const { buildChecks, resolveAttempts, resolveBaseUrl, runHttpChecksWithRetry } = await import(
     pathToFileURL(resolve(root, "scripts/lib/smoke.ts")).href
   );
   const baseUrl = resolveBaseUrl(process.env);
   console.log(`HTTP checks against ${baseUrl}`);
-  for (const r of await runHttpChecks(baseUrl)) {
+  const attempts = resolveAttempts(process.env);
+  const results = await runHttpChecksWithRetry(baseUrl, {
+    attempts,
+    checks: buildChecks(process.env),
+    onRetry: (attempt, failing, delayMs) =>
+      console.log(
+        `attempt ${attempt}/${attempts}: ${failing.map((f) => f.name).join(", ")} not ready, retrying in ${delayMs / 1000}s`,
+      ),
+  });
+  for (const r of results) {
     if (!r.ok) failed = true;
     console[r.ok ? "log" : "error"](`${r.ok ? "ok  " : "FAIL"} ${r.name}: ${r.detail}`);
   }

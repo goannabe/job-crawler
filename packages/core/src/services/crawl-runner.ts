@@ -31,7 +31,7 @@ export function workflowSchedule(): WorkflowSchedule {
 }
 
 const REPOSITORY_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
-const SOURCE_KEY_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const SOURCE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 export const GITHUB_REQUESTED_MESSAGE =
   "Crawl requested on GitHub Actions. It should appear on the Runs page within about a minute.";

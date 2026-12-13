@@ -8,13 +8,20 @@ import {
   type RemoteType,
   type SourceType,
 } from "@ujc/core";
-import { getStats, searchJobs, type JobSearchParams } from "@ujc/core/services";
+import {
+  getStats,
+  listSourceFilterOptions,
+  scopeFor,
+  searchJobs,
+  type JobSearchParams,
+} from "@ujc/core/services";
 import { JobList, type JobCardData } from "@/components/job-list";
 import { PageSizeSelect } from "@/components/page-size-select";
 import { Pagination } from "@/components/pagination";
 import { EmptyState } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, SOURCE_LABEL, timeAgo } from "@/lib/format";
 import { pageHref, resolvePage, resolvePageSize } from "@/lib/job-list-url";
+import { currentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +51,12 @@ function parseParams(sp: SP): JobSearchParams {
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const params = parseParams(sp);
-  const [{ data: results, total, pageSize }, stats] = await Promise.all([
-    searchJobs(params),
-    getStats(),
+  const user = await currentUser();
+  const scope = scopeFor(user?.role);
+  const [{ data: results, total, pageSize }, stats, sourceOptions] = await Promise.all([
+    searchJobs(params, scope),
+    getStats(scope),
+    listSourceFilterOptions(scope),
   ]);
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = params.page ?? 1;
@@ -83,7 +93,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         </p>
       </div>
 
-      <Filters sp={sp} />
+      <Filters sp={sp} sourceOptions={sourceOptions} />
 
       {stats.jobs === 0 ? (
         <EmptyState title="No jobs yet">
@@ -123,7 +133,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   );
 }
 
-function Filters({ sp }: { sp: SP }) {
+function Filters({ sp, sourceOptions }: { sp: SP; sourceOptions: SourceType[] }) {
   const v = (k: string) => one(sp[k]) ?? "";
   const select = "input pr-8";
   return (
@@ -186,7 +196,7 @@ function Filters({ sp }: { sp: SP }) {
       </select>
       <select name="source" defaultValue={v("source")} className={select} aria-label="Source">
         <option value="">All sources</option>
-        {SOURCE_TYPES.map((s) => (
+        {sourceOptions.map((s) => (
           <option key={s} value={s}>
             {SOURCE_LABEL[s]}
           </option>

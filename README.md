@@ -38,7 +38,7 @@ It is also a portfolio project: a small but complete SaaS-style app that shows t
 | Lever job boards (Octopus, Spotify, Palantir) | public JSON API | free | ✅ |
 | Reed | official API (key) | free | ✅ |
 | Company careers pages | schema.org `JobPosting` JSON-LD | free | ✅ |
-| Apify connector | an Apify actor that returns job listings (see [Apify connector](#apify-connector)) | ~$0.002 per result, capped | ✅ off by default |
+| Apify connector | an Apify actor that returns job listings (see [Apify connector](#apify-connector)) | ~$0.002 per result, capped | ✅ off by default, hidden from the public |
 
 ## Tech stack
 
@@ -102,6 +102,12 @@ Crawling is **manual for now**: the schedule is off by default (`crawl_settings.
 ### Crawl runner: queue or GitHub Actions
 
 `CRAWL_RUNNER` decides what "Crawl now" does. The default, `queue`, is what local dev and Docker Compose use: runs go to the BullMQ worker and the schedule is editable in the settings. With `CRAWL_RUNNER=github` (the Vercel deployment, which has no always-on worker) the settings page, `POST /api/v1/crawl/run` and the non-inline CLI start the `crawl.yml` workflow through GitHub's `workflow_dispatch` API instead; the response says the crawl was requested and the run appears on **Runs** within about a minute. In that mode the schedule is read-only (it lives in `.github/workflows/crawl.yml`, `0 6 * * 1,4` UTC) and `PATCH /api/v1/crawl/settings` rejects schedule changes with 400. The inline CLI (`--inline`) always runs in the current process, and records `github-actions` as the trigger when `GITHUB_ACTIONS=true`. See `.env.example` and `SERVERS.md` for the variables each environment needs.
+
+### Crawls in production (GitHub Actions)
+
+On the free deployment there is no worker; `.github/workflows/crawl.yml` runs the inline crawl (the same code as `npm run crawl -- --all --inline`, started without the npm wrapper so cancel signals reach it) on `0 6 * * 1,4` (UTC, Monday and Thursday) and when **Crawl now** is pressed on the site. To run one by hand, open **Actions → Crawl → Run workflow**, optionally type a source key (empty means all enabled sources). Only one crawl runs at a time. GitHub keeps one waiting run per queue, so a newer request replaces one that is still waiting to start (it never cancels the crawl that is running). The job has a 30 minute limit. Cancelling it, or hitting the limit, sends the crawl process an interrupt and then a terminate signal; the crawl marks its in-flight runs as cancelled before it exits, as long as the database is reachable. The job summary lists each source's outcome, and the run also shows on the site's **Runs** page.
+
+The job reads its secrets from the GitHub **Environment** called `production` (Settings → Environments): `DIRECT_DATABASE_URL` (required, Neon's direct URL), `REED_API_KEY`, `CRAWLER_USER_AGENT`, `REDIS_URL`, `APIFY_TOKEN` and `APIFY_ACTOR_ID`. The last three are only needed for the Apify connector, and all three are required for it (without `REDIS_URL` the credit guard refuses the run); empty secrets are left unset, and they are passed to the crawl step only. Vercel does not hold the Apify token: in this mode the Apify provider can be switched on in Crawl settings without it, and the Sources page shows "key set in GitHub Actions". GitHub pauses scheduled workflows after 60 days without repository activity; re-enable it from the Actions tab if that happens.
 
 ### CLI
 
@@ -298,7 +304,7 @@ It creates or updates the ruleset in `.github/rulesets/main.json`: PR required (
 Google sign-in through [Better Auth](https://www.better-auth.com) (v1.7, Prisma adapter). Users, sessions and linked accounts are in Postgres (`users`, `sessions`, `accounts`, `verifications`). Better Auth's routes live under `/api/auth/*` (one catch-all handler, `apps/web/app/api/auth/[...all]/route.ts`). The app runs without Google credentials: public pages work and `/sign-in` says "Google sign-in isn't configured".
 
 - **Roles:** `user` (default) and `admin`. An account whose **verified** Google email is in `ADMIN_EMAILS` (comma-separated, case-insensitive, spaces ignored) is an admin. The role is recomputed from the environment on every request, and the stored role is re-synced at each sign-in, so removing an email revokes admin on the next request (restart the web server after editing `.env`).
-- **Admin is enforced in two places.** `apps/web/proxy.ts` (Next.js 16's renamed middleware) runs first on `/sources`, `/runs`, `/account/*`, `/api/v1/crawl/*`, `/api/v1/me/*` and `/api/v1/billing/*`: signed-out visitors are redirected to `/sign-in?returnTo=...` (APIs answer `401` JSON), non-admins get a `403` page (APIs `403` JSON). Then every admin route handler calls `requireAdmin()` again and the admin pages call `requireAdminPage()`, because relying on the proxy alone is a known bypass risk.
+- **Admin is enforced in two places.** `apps/web/proxy.ts` (Next.js 16's renamed middleware) runs first on `/sources`, `/runs`, `/account/*`, `/api/v1/crawl/*`, `/api/v1/sources/*`, `/api/v1/me/*` and `/api/v1/billing/*`: signed-out visitors are redirected to `/sign-in?returnTo=...` (APIs answer `401` JSON), non-admins get a `403` page (APIs `403` JSON). Then every admin route handler calls `requireAdmin()` again and the admin pages call `requireAdminPage()`, because relying on the proxy alone is a known bypass risk.
 - **Signed-in features:** a Save button on job cards and in the job drawer, and **Account > Saved jobs** (`/account/saved`) with a status (saved, applied, interview, offer, rejected) and notes for every saved job. A saved job keeps a title/company/location snapshot, so it still shows if the posting later disappears.
 - **Zero cost:** Google OAuth sign-in is free for apps in "Testing" mode with up to 100 test users, and nothing else here needs a paid service.
 
@@ -375,8 +381,8 @@ All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:300
 | Method | Path | Auth | What it does |
 |---|---|---|---|
 | GET | `/api/v1/jobs` | none | Search, one row per de-duplicated job. Query: `q`, `location`, `remote` (onsite/hybrid/remote), `employmentType`, `source` (reed/greenhouse/lever/jsonld), `salaryMin` (annual GBP), `postedWithinDays`, `sort` (newest/salary), `page`, `pageSize` |
-| GET | `/api/v1/jobs/{clusterId}` | none | One job with every source it was found on. `404` if unknown |
-| GET | `/api/v1/stats` | none | Counts of jobs, clusters, merged duplicates, sources |
+| GET | `/api/v1/jobs/{clusterId}` | none | One job with every source it was found on. `404` if unknown, or if none of its postings is shown to you (see [Source visibility](#source-visibility)) |
+| GET | `/api/v1/stats` | none | Counts of jobs, clusters, merged duplicates, sources (public sources only, unless you are an admin) |
 | GET | `/api/v1/me` | signed in | `{ id, name, email, image, role }`. `401` when signed out. Supporter status is on `/api/v1/me/billing` |
 | GET | `/api/v1/me/saved-jobs` | signed in | Your saved jobs, newest first. Query: `status` (saved/applied/interview/offer/rejected), `page`, `pageSize` |
 | POST | `/api/v1/me/saved-jobs` | signed in | Body `{ clusterId, status?, notes? }`. `201` when created, `200` with the existing row if already saved, `404` for an unknown job. Stores a title/company/location snapshot |
@@ -386,6 +392,8 @@ All endpoints are JSON under `/api/v1`. Interactive docs: **http://localhost:300
 | POST | `/api/v1/billing/checkout` | signed in | Body `{ mode: "subscription" \| "one_off" }` returns `{ url }` for Stripe Checkout. `409 already_subscribed`, `503 billing_not_configured` |
 | POST | `/api/v1/billing/portal` | signed in | Returns `{ url }` for the Stripe Customer Portal. `409 no_customer` if the account has never paid |
 | POST | `/api/v1/webhooks/stripe` | Stripe signature | Called by Stripe. No session, no cross-site check; the `Stripe-Signature` header is verified against the raw body. See [Payments](#payments-stripe-test-mode) |
+| GET | `/api/v1/sources` | admin | Every source with its `publicVisible` flag, job count and last run |
+| PATCH | `/api/v1/sources/{key}` | admin | Body `{ publicVisible: boolean }`: show or hide a source on the public site. `404` for an unknown key. The only source write endpoint. See [Source visibility](#source-visibility) |
 | GET | `/api/v1/crawl/settings` | admin | Search filter, per-run limit, schedule, provider switches |
 | PATCH | `/api/v1/crawl/settings` | admin | Partial update. Saving the schedule upserts or removes the BullMQ job scheduler. The response carries `scheduleSync: "ok" \| "pending"`; `pending` means the row saved but Redis could not be reached |
 | POST | `/api/v1/crawl/run` | admin | Crawl now across every enabled provider. `202` with run ids and `skipped` (providers at their daily limit), `409` if a crawl is already queued or running or if every enabled provider is at its daily limit (`daily_limit_reached`) |
@@ -436,6 +444,8 @@ The admin API cannot change anything in `config.ts`. It only validates against i
 
 An optional, paid source that runs an [Apify](https://apify.com) actor and reads the job listings it returns. It is **off by default** and the app works without it.
 
+On the live deployment the connector runs from GitHub Actions (`crawl.yml`) with `APIFY_TOKEN`, `APIFY_ACTOR_ID` and `REDIS_URL` set as `production` environment secrets. Its jobs are hidden from the public site by default and shown to admins only (see [Source visibility](#source-visibility)).
+
 ### Setup
 
 1. Create an Apify account and copy your API token (Apify Console, Settings, Integrations).
@@ -467,6 +477,16 @@ Listings may include information about the people who posted them. The connector
 ### Adding another actor
 
 To add another actor, add a profile file under `packages/core/src/adapters/apify/profiles/` and register it in `profiles/index.ts`. A profile lists the actor ids it matches, builds the actor's input, maps its output items to a job, names the fields to keep and strip, and can override the cost per result. The actor named in `APIFY_ACTOR_ID` picks the profile; an actor without a profile counts as not configured.
+
+## Source visibility
+
+Admins choose, per source, whether its jobs appear on the public site. **Crawl settings** (`/sources`) has a **Shown on public site** switch on every source row, backed by `PATCH /api/v1/sources/{key}` with `{ "publicVisible": true | false }` (admin only, same-origin check, 10 writes per minute; `404 source_not_found` for an unknown key). `GET /api/v1/sources` lists the sources with the flag. A hidden source keeps crawling; only the display changes.
+
+- "Public" means signed-out visitors and signed-in users without the `admin` role. Admins always see everything, with a "Hidden from public" badge on hidden sources and listings.
+- Non-admins never receive postings from hidden sources: not in the job list, job detail, stats, the Source filter, saved jobs or `GET /api/v1/jobs*`. A merged job is shown if at least one of its postings is visible; they then see only the visible postings, and the title, company, salary and location come from a visible posting. Hidden postings are removed before the one-per-job pick in the search SQL, so totals and pages stay correct. A job with no visible posting returns `404` (not `403`) for non-admins. A saved job whose postings are all hidden disappears from the user's list but its row is kept, and returns if the source is shown again.
+- The column is `sources.public_visible` (default true). The migration hides existing `apify` sources and the seed creates new `apify` sources hidden and the others shown. Re-seeding never overwrites an admin's choice.
+- **Caching.** Results depend on who is asking, so none of this is cached. Every page and route that reads jobs sets `dynamic = "force-dynamic"` (Next.js then sends `Cache-Control: private, no-cache, no-store`), the app uses no `fetch` cache, `unstable_cache`, `"use cache"` or `cacheComponents`, and the three public job endpoints add `Cache-Control: private, no-store` and `Vary: Cookie` for any CDN or browser in between. The job drawer's in-browser cache is cleared on sign-out and when a source is switched. `apps/web/tests/api/guards.test.ts` fails if a viewer-dependent route is made static or a data cache is introduced.
+- **Who is asking.** Public routes read the session through `getOptionalSessionUser`: a request without a Better Auth session cookie is public immediately, with no database lookup and no auth setup. Only requests that carry a session cookie are verified (signature, expiry, role from `ADMIN_EMAILS`). A forged, expired or unreadable session is treated as public; public routes never return `401`.
 
 ## Adding a source
 

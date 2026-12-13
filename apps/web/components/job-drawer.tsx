@@ -7,6 +7,7 @@ import { ListingGroups } from "@/components/listing-groups";
 import { SaveButton } from "@/components/save-button";
 import { Badge } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, timeAgo } from "@/lib/format";
+import { jobDetailCache } from "@/lib/job-detail-cache";
 
 interface JobListingJson {
   id: number;
@@ -29,6 +30,7 @@ interface JobListingJson {
   lastSeenAt: string;
   sourceName: string;
   sourceType: SourceType;
+  hidden: boolean;
 }
 
 interface JobDetailJson {
@@ -43,12 +45,10 @@ type State =
   | { status: "not_found" }
   | { status: "error"; message: string };
 
-const cache = new Map<number, JobDetailJson>();
-
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function initialState(jobId: number): State {
-  const cached = cache.get(jobId);
+  const cached = jobDetailCache.get<JobDetailJson>(jobId);
   return cached ? { status: "ready", job: cached } : { status: "loading" };
 }
 
@@ -65,7 +65,7 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
   }, [onClose]);
 
   useEffect(() => {
-    if (cache.has(jobId)) return;
+    if (jobDetailCache.has(jobId)) return;
     const controller = new AbortController();
     fetch(`/api/v1/jobs/${jobId}`, { signal: controller.signal })
       .then(async (res) => {
@@ -78,7 +78,7 @@ export function JobDrawer({ jobId, onClose }: { jobId: number; onClose: () => vo
         if (!res.ok)
           return setState({ status: "error", message: `Could not load this job (${res.status}).` });
         const job = (await res.json()) as JobDetailJson;
-        cache.set(jobId, job);
+        jobDetailCache.set(jobId, job);
         setState({ status: "ready", job });
       })
       .catch(() => {

@@ -52,6 +52,8 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/me/billing",
       "/api/v1/me/saved-jobs",
       "/api/v1/me/saved-jobs/{id}",
+      "/api/v1/sources",
+      "/api/v1/sources/{key}",
       "/api/v1/stats",
       "/api/v1/webhooks/stripe",
     ]);
@@ -123,6 +125,9 @@ describe("GET /api/v1/openapi.json", () => {
         "SavedJobCreate",
         "SavedJobPage",
         "SavedJobPatch",
+        "SourceList",
+        "SourceVisibility",
+        "SourceVisibilityPatch",
         "Stats",
         "StripeWebhookAck",
       ].sort(),

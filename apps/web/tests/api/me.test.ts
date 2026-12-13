@@ -1,9 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { ADMIN_USER, exhaust, freshLimiter, mockEnv, NORMAL_USER, request, state } from "./helpers";
 
-const listSavedJobs = jest.fn<(userId: string, q: unknown) => Promise<unknown>>();
-const saveJob = jest.fn<(userId: string, input: unknown) => Promise<unknown>>();
-const updateSavedJob = jest.fn<(userId: string, id: number, patch: unknown) => Promise<unknown>>();
+const listSavedJobs = jest.fn<(userId: string, q: unknown, scope: unknown) => Promise<unknown>>();
+const saveJob = jest.fn<(userId: string, input: unknown, scope: unknown) => Promise<unknown>>();
+const updateSavedJob =
+  jest.fn<(userId: string, id: number, patch: unknown, scope: unknown) => Promise<unknown>>();
 const deleteSavedJob = jest.fn<(userId: string, id: number) => Promise<void>>();
 
 let errors: typeof import("@ujc/core/errors");
@@ -93,11 +94,11 @@ describe("GET /api/v1/me/saved-jobs", () => {
       undefined,
     );
     expect(res.status).toBe(200);
-    expect(listSavedJobs).toHaveBeenCalledWith("user-1", {
-      status: "applied",
-      page: 2,
-      pageSize: 5,
-    });
+    expect(listSavedJobs).toHaveBeenCalledWith(
+      "user-1",
+      { status: "applied", page: 2, pageSize: 5 },
+      { includeHidden: false },
+    );
     expect((await res.json()).total).toBe(6);
   });
 
@@ -107,6 +108,7 @@ describe("GET /api/v1/me/saved-jobs", () => {
     expect(listSavedJobs).toHaveBeenCalledWith(
       "user-1",
       expect.objectContaining({ pageSize: 100 }),
+      { includeHidden: false },
     );
     const bad = await saved.GET(request("/api/v1/me/saved-jobs?status=nope"), undefined);
     expect(bad.status).toBe(400);
@@ -119,12 +121,38 @@ describe("GET /api/v1/me/saved-jobs", () => {
   });
 });
 
+describe("saved jobs and hidden sources", () => {
+  it("lists with the admin scope for an admin and the public scope for a normal user", async () => {
+    listSavedJobs.mockResolvedValue({ data: [], page: 1, pageSize: 20, total: 0 });
+    state.user = ADMIN_USER;
+    await saved.GET(request("/api/v1/me/saved-jobs"), undefined);
+    expect(listSavedJobs).toHaveBeenLastCalledWith(ADMIN_USER.id, expect.anything(), {
+      includeHidden: true,
+    });
+    state.user = NORMAL_USER;
+    await saved.GET(request("/api/v1/me/saved-jobs"), undefined);
+    expect(listSavedJobs).toHaveBeenLastCalledWith(NORMAL_USER.id, expect.anything(), {
+      includeHidden: false,
+    });
+  });
+
+  it("answers 404 when saving a cluster with no visible posting", async () => {
+    saveJob.mockRejectedValue(new errors.NotFoundError("Job not found", "job_not_found"));
+    const res = await saved.POST(json("POST", { clusterId: 3 }), undefined);
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("POST /api/v1/me/saved-jobs", () => {
   it("returns 201 for a new row", async () => {
     saveJob.mockResolvedValue({ job: row, created: true });
     const res = await saved.POST(json("POST", { clusterId: 3, status: "applied" }), undefined);
     expect(res.status).toBe(201);
-    expect(saveJob).toHaveBeenCalledWith("user-1", { clusterId: 3, status: "applied" });
+    expect(saveJob).toHaveBeenCalledWith(
+      "user-1",
+      { clusterId: 3, status: "applied" },
+      { includeHidden: false },
+    );
     expect((await res.json()).id).toBe(7);
   });
 
@@ -218,10 +246,12 @@ describe("PATCH /api/v1/me/saved-jobs/{id}", () => {
       idCtx("7"),
     );
     expect(res.status).toBe(200);
-    expect(updateSavedJob).toHaveBeenCalledWith("user-1", 7, {
-      status: "interview",
-      notes: "Phone screen Friday",
-    });
+    expect(updateSavedJob).toHaveBeenCalledWith(
+      "user-1",
+      7,
+      { status: "interview", notes: "Phone screen Friday" },
+      { includeHidden: false },
+    );
   });
 
   it("returns 404 when the id is not the caller's", async () => {

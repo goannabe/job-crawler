@@ -63,6 +63,7 @@ model Source {
   type          SourceType
   config        Json       @default("{}")
   enabled       Boolean    @default(true)
+  publicVisible Boolean    @default(true) @map("public_visible")
   lastCrawledAt DateTime?  @map("last_crawled_at") @db.Timestamptz(6)
   createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
 

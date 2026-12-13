@@ -1,11 +1,11 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
-import { getSessionUser, type SessionUser } from "@ujc/core/auth";
+import { getOptionalSessionUser, type SessionUser } from "@ujc/core/auth";
 import { signInUrl } from "./route-access";
 
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
-  return getSessionUser(await headers());
+  return getOptionalSessionUser(await headers());
 });
 
 export async function requireUserPage(returnTo: string): Promise<SessionUser> {

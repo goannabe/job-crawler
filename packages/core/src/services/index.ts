@@ -12,3 +12,4 @@ export * from "./roles";
 export * from "./saved-jobs";
 export * from "./billing";
 export * from "./billing-webhook";
+export * from "./visibility";

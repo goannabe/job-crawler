@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { getDb, type SavedJob } from "../db";
+import { getDb, type Prisma, type SavedJob } from "../db";
 import { NotFoundError } from "../errors";
 import { SAVED_JOB_STATUSES, type SavedJobStatus } from "../types";
 import { normalizePaging, type Page } from "./pagination";
+import { PUBLIC_SCOPE, seesHidden, type ViewerScope } from "./visibility";
 
 export const NOTES_MAX = 2000;
 
@@ -58,12 +59,66 @@ export function toSavedJobView(row: SavedJob): SavedJobView {
   };
 }
 
+function visibleSavedWhere(scope: ViewerScope): Prisma.SavedJobWhereInput {
+  if (seesHidden(scope)) return {};
+  return {
+    OR: [{ clusterId: null }, { cluster: { jobs: { some: { source: { publicVisible: true } } } } }],
+  };
+}
+
+type Snapshot = Pick<SavedJobView, "title" | "company" | "location">;
+
+async function visibleSnapshots(clusterIds: number[]): Promise<Map<number, Snapshot>> {
+  const jobs = await getDb().job.findMany({
+    where: { clusterId: { in: clusterIds }, source: { publicVisible: true } },
+    select: {
+      clusterId: true,
+      title: true,
+      company: true,
+      locationRaw: true,
+      city: true,
+      description: true,
+    },
+  });
+  const best = new Map<number, (typeof jobs)[number]>();
+  for (const j of jobs) {
+    const current = best.get(j.clusterId!);
+    if (!current || (j.description?.length ?? 0) > (current.description?.length ?? 0))
+      best.set(j.clusterId!, j);
+  }
+  return new Map(
+    [...best].map(([id, j]) => [
+      id,
+      { title: j.title, company: j.company, location: j.locationRaw ?? j.city },
+    ]),
+  );
+}
+
+async function withVisibleSnapshots(
+  views: SavedJobView[],
+  scope: ViewerScope,
+): Promise<SavedJobView[]> {
+  if (seesHidden(scope)) return views;
+  const clusterIds = views.flatMap((v) => (v.clusterId === null ? [] : [v.clusterId]));
+  if (clusterIds.length === 0) return views;
+  const snapshots = await visibleSnapshots(clusterIds);
+  return views.map((v) => ({
+    ...v,
+    ...(v.clusterId === null ? {} : snapshots.get(v.clusterId)),
+  }));
+}
+
 export async function listSavedJobs(
   userId: string,
   p: { status?: SavedJobStatus; page?: number; pageSize?: number } = {},
+  scope: ViewerScope = PUBLIC_SCOPE,
 ): Promise<Page<SavedJobView>> {
   const { page, pageSize } = normalizePaging(p.page, p.pageSize);
-  const where = { userId, ...(p.status ? { status: p.status } : {}) };
+  const where: Prisma.SavedJobWhereInput = {
+    userId,
+    ...(p.status ? { status: p.status } : {}),
+    ...visibleSavedWhere(scope),
+  };
   const db = getDb();
   const [rows, total] = await Promise.all([
     db.savedJob.findMany({
@@ -74,12 +129,20 @@ export async function listSavedJobs(
     }),
     db.savedJob.count({ where }),
   ]);
-  return { data: rows.map(toSavedJobView), page, pageSize, total };
+  return {
+    data: await withVisibleSnapshots(rows.map(toSavedJobView), scope),
+    page,
+    pageSize,
+    total,
+  };
 }
 
-export async function listSavedIndex(userId: string): Promise<{ id: number; clusterId: number }[]> {
+export async function listSavedIndex(
+  userId: string,
+  scope: ViewerScope = PUBLIC_SCOPE,
+): Promise<{ id: number; clusterId: number }[]> {
   const rows = await getDb().savedJob.findMany({
-    where: { userId, clusterId: { not: null } },
+    where: { userId, clusterId: { not: null }, ...visibleSavedWhere(scope) },
     select: { id: true, clusterId: true },
     orderBy: { id: "desc" },
     take: 5000,
@@ -90,23 +153,28 @@ export async function listSavedIndex(userId: string): Promise<{ id: number; clus
 export async function saveJob(
   userId: string,
   input: SavedJobCreate,
+  scope: ViewerScope = PUBLIC_SCOPE,
 ): Promise<{ job: SavedJobView; created: boolean }> {
   const db = getDb();
-  const existing = await db.savedJob.findUnique({
-    where: { userId_clusterId: { userId, clusterId: input.clusterId } },
-  });
-  if (existing) return { job: toSavedJobView(existing), created: false };
-
   const cluster = await db.jobCluster.findUnique({
     where: { id: input.clusterId },
     include: {
       jobs: {
+        where: seesHidden(scope) ? {} : { source: { publicVisible: true } },
         select: { title: true, company: true, locationRaw: true, city: true, description: true },
       },
     },
   });
-  if (!cluster || cluster.jobs.length === 0)
-    throw new NotFoundError("Job not found", "job_not_found");
+  const visible = cluster !== null && cluster.jobs.length > 0;
+
+  const existing = await db.savedJob.findUnique({
+    where: { userId_clusterId: { userId, clusterId: input.clusterId } },
+  });
+  if (existing && (visible || seesHidden(scope))) {
+    const [job] = await withVisibleSnapshots([toSavedJobView(existing)], scope);
+    return { job: job!, created: false };
+  }
+  if (!cluster || !visible) throw new NotFoundError("Job not found", "job_not_found");
   const primary = [...cluster.jobs].sort(
     (a, b) => (b.description?.length ?? 0) - (a.description?.length ?? 0),
   )[0]!;
@@ -128,7 +196,10 @@ export async function saveJob(
     const raced = await db.savedJob.findUnique({
       where: { userId_clusterId: { userId, clusterId: input.clusterId } },
     });
-    if (raced) return { job: toSavedJobView(raced), created: false };
+    if (raced) {
+      const [job] = await withVisibleSnapshots([toSavedJobView(raced)], scope);
+      return { job: job!, created: false };
+    }
     throw err;
   }
 }
@@ -137,10 +208,12 @@ export async function updateSavedJob(
   userId: string,
   id: number,
   patch: SavedJobPatch,
+  scope: ViewerScope = PUBLIC_SCOPE,
 ): Promise<SavedJobView> {
   const db = getDb();
+  const scoped = { id, userId, ...visibleSavedWhere(scope) };
   const result = await db.savedJob.updateMany({
-    where: { id, userId },
+    where: scoped,
     data: {
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
@@ -148,8 +221,9 @@ export async function updateSavedJob(
     },
   });
   if (result.count === 0) throw new NotFoundError("Saved job not found", "saved_job_not_found");
-  const row = await db.savedJob.findFirstOrThrow({ where: { id, userId } });
-  return toSavedJobView(row);
+  const row = await db.savedJob.findFirstOrThrow({ where: scoped });
+  const [view] = await withVisibleSnapshots([toSavedJobView(row)], scope);
+  return view!;
 }
 
 export async function deleteSavedJob(userId: string, id: number): Promise<void> {

@@ -20,6 +20,9 @@ import {
   savedJobPatchSchema,
   savedJobSchema,
   savedJobsQuerySchema,
+  sourceListSchema,
+  sourceVisibilityPatchSchema,
+  sourceVisibilityResultSchema,
   statsSchema,
   stripeWebhookAckSchema,
 } from "./schemas";
@@ -90,7 +93,7 @@ export function buildOpenApiDocument(): JsonSchema {
       title: "UK Job Crawler API",
       version: "1.0.0",
       description:
-        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings. Sign in with Google at /sign-in: the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
+        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings and source visibility. Sign in with Google at /sign-in: the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
     },
     servers: [{ url: "/" }],
     tags: [
@@ -99,12 +102,15 @@ export function buildOpenApiDocument(): JsonSchema {
       { name: "Account" },
       { name: "Billing" },
       { name: "Crawl (admin)" },
+      { name: "Sources (admin)" },
     ],
     paths: {
       "/api/v1/jobs": {
         get: {
           tags: ["Jobs"],
           summary: "Search jobs, one row per de-duplicated cluster",
+          description:
+            "The result depends on who is asking. Postings from sources an admin has hidden are left out for signed-out visitors and non-admin users: they are not listed, counted or used as the representative of a cluster. Admins see everything, with hidden sources flagged. Responses are sent with Cache-Control: private, no-store and Vary: Cookie.",
           parameters: queryParameters(jobsQuerySchema),
           responses: {
             "200": { description: "A page of jobs", content: jsonContent(ref("JobSearchPage")) },
@@ -117,6 +123,8 @@ export function buildOpenApiDocument(): JsonSchema {
         get: {
           tags: ["Jobs"],
           summary: "One job with every source it was found on",
+          description:
+            "Non-admins only receive the listings from sources that are shown on the public site. A cluster that has none returns 404, the same as an unknown id.",
           parameters: [
             {
               name: "clusterId",
@@ -137,6 +145,8 @@ export function buildOpenApiDocument(): JsonSchema {
         get: {
           tags: ["Stats"],
           summary: "Counts of jobs, clusters, merged duplicates and sources",
+          description:
+            "Counts only cover sources shown on the public site, unless the caller is an admin.",
           responses: {
             "200": { description: "Counts", content: jsonContent(ref("Stats")) },
             "429": rateLimited,
@@ -365,6 +375,45 @@ export function buildOpenApiDocument(): JsonSchema {
           },
         },
       },
+      "/api/v1/sources": {
+        get: {
+          tags: ["Sources (admin)"],
+          summary: "Every source with its public visibility flag",
+          security: adminSecurity,
+          responses: {
+            "200": { description: "Sources", content: jsonContent(ref("SourceList")) },
+            "401": unauthorized,
+            "403": forbidden,
+            "429": rateLimited,
+          },
+        },
+      },
+      "/api/v1/sources/{key}": {
+        patch: {
+          tags: ["Sources (admin)"],
+          summary: "Show or hide a source on the public site",
+          description:
+            "The only source write endpoint. Hidden sources keep crawling and stay visible to admins; signed-out visitors and non-admin users no longer see their postings.",
+          security: adminSecurity,
+          parameters: [
+            {
+              name: "key",
+              in: "path",
+              required: true,
+              schema: { type: "string", example: "reed-software" },
+            },
+          ],
+          requestBody: { required: true, content: jsonContent(ref("SourceVisibilityPatch")) },
+          responses: {
+            "200": { description: "Updated", content: jsonContent(ref("SourceVisibility")) },
+            "400": errorResponse("Invalid key or body"),
+            "401": unauthorized,
+            "403": forbidden,
+            "404": errorResponse("No source with this key (source_not_found)"),
+            "429": rateLimited,
+          },
+        },
+      },
       "/api/v1/crawl/runs": {
         get: {
           tags: ["Crawl (admin)"],
@@ -410,6 +459,9 @@ export function buildOpenApiDocument(): JsonSchema {
         CrawlSettingsPatch: toJson(crawlSettingsPatchSchema, "input"),
         CrawlRunStarted: toJson(crawlRunStartedSchema),
         RunPage: toJson(runPageSchema),
+        SourceList: toJson(sourceListSchema),
+        SourceVisibilityPatch: toJson(sourceVisibilityPatchSchema, "input"),
+        SourceVisibility: toJson(sourceVisibilityResultSchema),
       },
     },
   };

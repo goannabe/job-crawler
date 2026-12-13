@@ -1,9 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { exhaust, freshLimiter, mockEnv, request } from "./helpers";
+import { ADMIN_USER, exhaust, freshLimiter, mockEnv, NORMAL_USER, request, state } from "./helpers";
 
-const searchJobs = jest.fn<(p: unknown) => Promise<unknown>>();
-const getJob = jest.fn<(id: number) => Promise<unknown>>();
-const getStats = jest.fn<() => Promise<unknown>>();
+const PUBLIC = { includeHidden: false };
+const ADMIN = { includeHidden: true };
+
+const searchJobs = jest.fn<(p: unknown, scope: unknown) => Promise<unknown>>();
+const getJob = jest.fn<(id: number, scope: unknown) => Promise<unknown>>();
+const getStats = jest.fn<(scope: unknown) => Promise<unknown>>();
 
 let jobs: typeof import("@/app/api/v1/jobs/route");
 let job: typeof import("@/app/api/v1/jobs/[clusterId]/route");
@@ -24,6 +27,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  state.user = null;
   await freshLimiter();
   searchJobs.mockReset();
   getJob.mockReset();
@@ -51,26 +55,29 @@ describe("GET /api/v1/jobs", () => {
       data: [{ clusterId: 1, title: "Engineer" }],
       total: 1,
     });
-    expect(searchJobs).toHaveBeenCalledWith({
-      q: "engineer",
-      location: "London",
-      remote: "hybrid",
-      employmentType: "full_time",
-      source: "reed",
-      salaryMin: 50000,
-      postedWithinDays: 7,
-      sort: "salary",
-      page: 2,
-      pageSize: 10,
-    });
+    expect(searchJobs).toHaveBeenCalledWith(
+      {
+        q: "engineer",
+        location: "London",
+        remote: "hybrid",
+        employmentType: "full_time",
+        source: "reed",
+        salaryMin: 50000,
+        postedWithinDays: 7,
+        sort: "salary",
+        page: 2,
+        pageSize: 10,
+      },
+      PUBLIC,
+    );
   });
 
   it("uses defaults and caps pageSize at 100", async () => {
     searchJobs.mockResolvedValue(page);
     await jobs.GET(request("/api/v1/jobs"), undefined);
-    expect(searchJobs).toHaveBeenLastCalledWith({ sort: "newest", page: 1, pageSize: 20 });
+    expect(searchJobs).toHaveBeenLastCalledWith({ sort: "newest", page: 1, pageSize: 20 }, PUBLIC);
     await jobs.GET(request("/api/v1/jobs?pageSize=999"), undefined);
-    expect(searchJobs).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 100 }));
+    expect(searchJobs).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 100 }), PUBLIC);
   });
 
   it("sets rate limit headers on success", async () => {
@@ -160,7 +167,7 @@ describe("GET /api/v1/jobs/{clusterId}", () => {
     const res = await call("7");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ clusterId: 7, dedupeKey: "k", jobs: [{ id: 1 }] });
-    expect(getJob).toHaveBeenCalledWith(7);
+    expect(getJob).toHaveBeenCalledWith(7, PUBLIC);
   });
 
   it("returns 404 for an unknown cluster", async () => {
@@ -196,5 +203,89 @@ describe("GET /api/v1/stats", () => {
     const { last } = await exhaust(() => stats.GET(request("/api/v1/stats"), undefined), 60);
     expect(last.status).toBe(429);
     expect(last.headers.get("Retry-After")).not.toBeNull();
+  });
+});
+
+describe("viewer scope on the public routes", () => {
+  const detail = (id: string) =>
+    job.GET(request(`/api/v1/jobs/${id}`), { params: Promise.resolve({ clusterId: id }) });
+
+  it("treats signed-out visitors and non-admin users as public", async () => {
+    searchJobs.mockResolvedValue(page);
+    getJob.mockResolvedValue(null);
+    getStats.mockResolvedValue({});
+    for (const user of [null, NORMAL_USER]) {
+      state.user = user;
+      await jobs.GET(request("/api/v1/jobs"), undefined);
+      await detail("3");
+      await stats.GET(request("/api/v1/stats"), undefined);
+      expect(searchJobs).toHaveBeenLastCalledWith(expect.anything(), PUBLIC);
+      expect(getJob).toHaveBeenLastCalledWith(3, PUBLIC);
+      expect(getStats).toHaveBeenLastCalledWith(PUBLIC);
+    }
+  });
+
+  it("lets an admin see hidden sources", async () => {
+    state.user = ADMIN_USER;
+    searchJobs.mockResolvedValue(page);
+    getJob.mockResolvedValue({ clusterId: 3, dedupeKey: "k", jobs: [{ id: 1 }] });
+    getStats.mockResolvedValue({});
+    await jobs.GET(request("/api/v1/jobs"), undefined);
+    expect((await detail("3")).status).toBe(200);
+    await stats.GET(request("/api/v1/stats"), undefined);
+    expect(searchJobs).toHaveBeenLastCalledWith(expect.anything(), ADMIN);
+    expect(getJob).toHaveBeenLastCalledWith(3, ADMIN);
+    expect(getStats).toHaveBeenLastCalledWith(ADMIN);
+  });
+
+  it("returns 404, not 403, when a public viewer asks for a cluster with no visible posting", async () => {
+    getJob.mockResolvedValue(null);
+    const res = await detail("3");
+    expect(res.status).toBe(404);
+    expect((await res.json()).error.code).toBe("not_found");
+  });
+
+  it.each([
+    ["jobs", () => jobs.GET(request("/api/v1/jobs"), undefined)],
+    [
+      "job detail",
+      () => job.GET(request("/api/v1/jobs/3"), { params: Promise.resolve({ clusterId: "3" }) }),
+    ],
+    ["stats", () => stats.GET(request("/api/v1/stats"), undefined)],
+  ])("marks the %s response as private and cookie-dependent for caches", async (_n, call) => {
+    searchJobs.mockResolvedValue(page);
+    getJob.mockResolvedValue({ clusterId: 3, dedupeKey: "k", jobs: [] });
+    getStats.mockResolvedValue({});
+    for (const user of [null, ADMIN_USER]) {
+      state.user = user;
+      const res = await call();
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(res.headers.get("Vary")).toBe("Cookie");
+    }
+  });
+
+  it("keeps the cache headers on errors and rate limits", async () => {
+    const res = await jobs.GET(request("/api/v1/jobs?page=0"), undefined);
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    searchJobs.mockResolvedValue(page);
+    const { last } = await exhaust(() => jobs.GET(request("/api/v1/jobs"), undefined), 60);
+    expect(last.status).toBe(429);
+    expect(last.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("returns a different body to an admin and to the public for the same request", async () => {
+    searchJobs.mockImplementation(async (_p, scope) => ({
+      ...page,
+      data: (scope as { includeHidden: boolean }).includeHidden
+        ? [{ clusterId: 1 }, { clusterId: 2 }]
+        : [{ clusterId: 2 }],
+    }));
+    state.user = ADMIN_USER;
+    const adminBody = await (await jobs.GET(request("/api/v1/jobs"), undefined)).json();
+    state.user = null;
+    const publicBody = await (await jobs.GET(request("/api/v1/jobs"), undefined)).json();
+    expect(adminBody.data).toHaveLength(2);
+    expect(publicBody.data).toEqual([{ clusterId: 2 }]);
   });
 });

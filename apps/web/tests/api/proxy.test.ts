@@ -32,6 +32,8 @@ describe("proxy.ts", () => {
     state.user = null;
     for (const path of [
       "/api/v1/crawl/settings",
+      "/api/v1/sources",
+      "/api/v1/sources/apify",
       "/api/v1/me",
       "/api/v1/me/saved-jobs",
       "/api/v1/me/billing",
@@ -52,6 +54,8 @@ describe("proxy.ts", () => {
     const api = await call("/api/v1/crawl/run");
     expect(api.status).toBe(403);
     expect((await api.json()).error.code).toBe("forbidden");
+    const sources = await call("/api/v1/sources/apify");
+    expect(sources.status).toBe(403);
   });
 
   it("passes admins through admin routes and users through their own", async () => {
@@ -75,6 +79,7 @@ describe("proxy.ts", () => {
         "/runs/:path*",
         "/account/:path*",
         "/api/v1/crawl/:path*",
+        "/api/v1/sources/:path*",
         "/api/v1/me/:path*",
         "/api/v1/billing/:path*",
       ]),

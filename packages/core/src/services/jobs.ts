@@ -2,6 +2,7 @@ import { getDb, Prisma } from "../db";
 import { env } from "../env";
 import type { EmploymentType, RemoteType, SalaryPeriod, SourceType } from "../types";
 import { normalizePaging, type Page } from "./pagination";
+import { PUBLIC_SCOPE, seesHidden, visibleSourceSql, type ViewerScope } from "./visibility";
 
 export interface JobSearchParams {
   q?: string;
@@ -20,6 +21,7 @@ export interface ClusterSource {
   type: SourceType;
   name: string;
   count: number;
+  hidden: boolean;
 }
 
 export interface JobSearchResult {
@@ -42,7 +44,10 @@ export interface JobSearchResult {
   sources: ClusterSource[];
 }
 
-export async function searchJobs(p: JobSearchParams): Promise<Page<JobSearchResult>> {
+export async function searchJobs(
+  p: JobSearchParams,
+  scope: ViewerScope = PUBLIC_SCOPE,
+): Promise<Page<JobSearchResult>> {
   const { page, pageSize } = normalizePaging(p.page, p.pageSize);
   const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -51,7 +56,9 @@ export async function searchJobs(p: JobSearchParams): Promise<Page<JobSearchResu
     WITH reps AS (
       SELECT DISTINCT ON (j.cluster_id) j.*
       FROM jobs j
+      JOIN sources sv ON sv.id = j.source_id
       WHERE j.cluster_id IS NOT NULL
+        ${visibleSourceSql("sv", scope)}
         AND j.last_seen_at > now() - make_interval(days => ${env().JOB_FRESHNESS_DAYS})
         AND (j.expires_at IS NULL OR j.expires_at > now())
       ORDER BY j.cluster_id, length(coalesce(j.description, '')) DESC, j.posted_at DESC NULLS LAST
@@ -69,14 +76,15 @@ export async function searchJobs(p: JobSearchParams): Promise<Page<JobSearchResu
       r.salary_currency AS "salaryCurrency",
       left(r.description, 280) AS snippet,
       r.posted_at       AS "postedAt",
-      (SELECT count(*)::int FROM jobs jc WHERE jc.cluster_id = r.cluster_id) AS "listingCount",
+      (SELECT count(*)::int FROM jobs jc JOIN sources sc ON sc.id = jc.source_id WHERE jc.cluster_id = r.cluster_id ${visibleSourceSql("sc", scope)}) AS "listingCount",
       (
-        SELECT coalesce(json_agg(json_build_object('type', x.type, 'name', x.name, 'count', x.cnt) ORDER BY x.name), '[]'::json)
+        SELECT coalesce(json_agg(json_build_object('type', x.type, 'name', x.name, 'count', x.cnt, 'hidden', NOT x.public_visible) ORDER BY x.name), '[]'::json)
         FROM (
-          SELECT s.type, s.name, count(*)::int AS cnt
+          SELECT s.type, s.name, s.public_visible, count(*)::int AS cnt
           FROM jobs j2 JOIN sources s ON s.id = j2.source_id
           WHERE j2.cluster_id = r.cluster_id
-          GROUP BY s.type, s.name
+            ${visibleSourceSql("s", scope)}
+          GROUP BY s.type, s.name, s.public_visible
         ) x
       ) AS sources,
       count(*) OVER()::int AS total
@@ -88,7 +96,7 @@ export async function searchJobs(p: JobSearchParams): Promise<Page<JobSearchResu
       ${p.employmentType ? Prisma.sql`AND r.employment_type = ${p.employmentType}::employment_type` : Prisma.empty}
       ${p.salaryMin ? Prisma.sql`AND coalesce(r.salary_annual_max, r.salary_annual_min) >= ${p.salaryMin}` : Prisma.empty}
       ${p.postedWithinDays ? Prisma.sql`AND r.posted_at > now() - make_interval(days => ${p.postedWithinDays})` : Prisma.empty}
-      ${p.source ? Prisma.sql`AND EXISTS (SELECT 1 FROM jobs j3 JOIN sources s3 ON s3.id = j3.source_id WHERE j3.cluster_id = r.cluster_id AND s3.type = ${p.source}::source_type)` : Prisma.empty}
+      ${p.source ? Prisma.sql`AND EXISTS (SELECT 1 FROM jobs j3 JOIN sources s3 ON s3.id = j3.source_id WHERE j3.cluster_id = r.cluster_id AND s3.type = ${p.source}::source_type ${visibleSourceSql("s3", scope)})` : Prisma.empty}
     ORDER BY ${p.sort === "salary" ? Prisma.sql`coalesce(r.salary_annual_max, r.salary_annual_min) DESC NULLS LAST,` : Prisma.empty} r.posted_at DESC NULLS LAST, r.id DESC
     LIMIT ${limit} OFFSET ${offset}`;
 
@@ -127,6 +135,7 @@ export interface JobListingDetail {
   lastSeenAt: Date;
   sourceName: string;
   sourceType: SourceType;
+  hidden: boolean;
 }
 
 export interface JobDetail {
@@ -135,10 +144,18 @@ export interface JobDetail {
   jobs: JobListingDetail[];
 }
 
-export async function getJob(clusterId: number): Promise<JobDetail | null> {
+export async function getJob(
+  clusterId: number,
+  scope: ViewerScope = PUBLIC_SCOPE,
+): Promise<JobDetail | null> {
   const cluster = await getDb().jobCluster.findUnique({
     where: { id: clusterId },
-    include: { jobs: { include: { source: { select: { name: true, type: true } } } } },
+    include: {
+      jobs: {
+        where: seesHidden(scope) ? {} : { source: { publicVisible: true } },
+        include: { source: { select: { name: true, type: true, publicVisible: true } } },
+      },
+    },
   });
   if (!cluster || cluster.jobs.length === 0) return null;
   const jobs = cluster.jobs
@@ -163,6 +180,7 @@ export async function getJob(clusterId: number): Promise<JobDetail | null> {
       lastSeenAt: j.lastSeenAt,
       sourceName: j.source.name,
       sourceType: j.source.type,
+      hidden: !j.source.publicVisible,
     }))
     .sort((a, b) => (b.description?.length ?? 0) - (a.description?.length ?? 0));
   return { clusterId: cluster.id, dedupeKey: cluster.dedupeKey, jobs };

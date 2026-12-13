@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getJob } from "@ujc/core/services";
+import { getJob, scopeFor } from "@ujc/core/services";
 import { ListingGroups } from "@/components/listing-groups";
 import { SaveButton } from "@/components/save-button";
 import { Badge } from "@/components/ui";
 import { EMPLOYMENT_LABEL, formatSalary, REMOTE_LABEL, timeAgo } from "@/lib/format";
+import { currentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function JobPage({ params }: { params: Promise<{ clusterId: string }> }) {
   const { clusterId } = await params;
   if (!/^\d+$/.test(clusterId)) notFound();
-  const cluster = await getJob(Number(clusterId));
+  const user = await currentUser();
+  const cluster = await getJob(Number(clusterId), scopeFor(user?.role));
   if (!cluster) notFound();
 
   const [main] = cluster.jobs;

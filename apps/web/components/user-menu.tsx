@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { clearJobDetailCache } from "@/lib/job-detail-cache";
 
 export interface MenuUser {
   name: string;
@@ -135,6 +136,7 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
             className={item}
             onClick={async () => {
               await authClient.signOut();
+              clearJobDetailCache();
               setOpen(false);
               router.push("/");
               router.refresh();

@@ -196,6 +196,15 @@ describe("GET /api/v1/crawl/settings", () => {
     expect(body.apifyConfigured).toBe(false);
   });
 
+  it("reports Apify as configured in github mode, and a null spend when the web has no Redis", async () => {
+    envVars.CRAWL_RUNNER = "github";
+    getApifySpend.mockResolvedValue({ ...apifySpend, usedUsd: null });
+    getCrawlSettings.mockResolvedValue(sample);
+    const body = await (await settings.GET(admin("/api/v1/crawl/settings"), undefined)).json();
+    expect(body.apifyConfigured).toBe(true);
+    expect(body.apifySpend.usedUsd).toBeNull();
+  });
+
   it("returns a null spend when Redis is unreachable", async () => {
     getApifySpend.mockResolvedValue({ ...apifySpend, usedUsd: null });
     getCrawlSettings.mockResolvedValue(sample);
@@ -310,6 +319,23 @@ describe("PATCH /api/v1/crawl/settings", () => {
     const res = await patch({ providers: { apify: false } });
     expect(res.status).toBe(200);
     expect(updateCrawlSettings).toHaveBeenCalledWith({ providers: { apify: false } });
+  });
+
+  it("lets an admin switch Apify on in github mode without Apify variables on the web", async () => {
+    envVars.CRAWL_RUNNER = "github";
+    getCrawlSettings.mockResolvedValue(sample);
+    updateCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: true } });
+    expect(res.status).toBe(200);
+    expect(updateCrawlSettings).toHaveBeenCalledWith({ providers: { apify: true } });
+  });
+
+  it("keeps the queue-mode check when CRAWL_RUNNER is explicitly queue", async () => {
+    envVars.CRAWL_RUNNER = "queue";
+    getCrawlSettings.mockResolvedValue(sample);
+    const res = await patch({ providers: { apify: true } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("apify_not_configured");
   });
 
   it("lets an admin switch Apify on when it is configured", async () => {

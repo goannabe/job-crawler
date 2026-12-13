@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { getSessionCookie } from "better-auth/cookies";
 import { getDb } from "../db";
 import { env } from "../env";
 import { parseAdminEmails, resolveRole } from "../services/roles";
@@ -126,4 +127,9 @@ export async function getSessionUser(headers: Headers): Promise<SessionUser | nu
     );
     return null;
   }
+}
+
+export async function getOptionalSessionUser(headers: Headers): Promise<SessionUser | null> {
+  if (!getSessionCookie(headers)) return null;
+  return getSessionUser(headers);
 }

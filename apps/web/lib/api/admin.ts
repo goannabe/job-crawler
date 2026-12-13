@@ -1,4 +1,4 @@
-import { getSessionUser, type SessionUser } from "@ujc/core/auth";
+import { getOptionalSessionUser, getSessionUser, type SessionUser } from "@ujc/core/auth";
 import { ApiError } from "./http";
 
 export async function requireUser(req: Request): Promise<SessionUser> {
@@ -12,4 +12,8 @@ export async function requireAdmin(req: Request): Promise<SessionUser> {
   if (user.role !== "admin")
     throw new ApiError(403, "forbidden", "This action needs the admin role");
   return user;
+}
+
+export async function optionalUser(req: Request): Promise<SessionUser | null> {
+  return getOptionalSessionUser(req.headers);
 }

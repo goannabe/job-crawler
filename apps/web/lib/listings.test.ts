@@ -40,3 +40,16 @@ describe("groupListings", () => {
     expect(groupListings(many)[0]!.rows).toHaveLength(54);
   });
 });
+
+describe("groupListings hidden flag", () => {
+  it("marks a group hidden only when its listings come from a hidden source", () => {
+    const groups = groupListings([
+      row({ id: 1, sourceName: "Reed" }),
+      row({ id: 2, sourceName: "Apify", sourceType: "apify", hidden: true }),
+    ]);
+    expect(groups.map((g) => [g.sourceName, g.hidden])).toEqual([
+      ["Apify", true],
+      ["Reed", false],
+    ]);
+  });
+});

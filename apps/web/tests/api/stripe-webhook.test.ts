@@ -39,7 +39,10 @@ beforeAll(async () => {
         }),
     }),
   }));
-  jest.doMock("@ujc/core/auth", () => ({ getSessionUser: async () => null }));
+  jest.doMock("@ujc/core/auth", () => ({
+    getSessionUser: async () => null,
+    getOptionalSessionUser: async () => null,
+  }));
   route = await import("@/app/api/v1/webhooks/stripe/route");
 });
 

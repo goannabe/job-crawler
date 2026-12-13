@@ -248,7 +248,15 @@ export function CrawlSettingsForm() {
         <p className="text-xs text-gray-500">
           Reed and Apify use the search filter. Greenhouse, Lever and JSON-LD crawl their fixed
           company boards and are just switched on or off. Apify is a paid source and needs{" "}
-          <code>APIFY_TOKEN</code> and <code>APIFY_ACTOR_ID</code> on the server.
+          <code>APIFY_TOKEN</code>, <code>APIFY_ACTOR_ID</code>
+          {settings.crawlRunner === "github" ? (
+            <>
+              {" "}
+              and <code>REDIS_URL</code> in the GitHub Actions <code>production</code> secrets.
+            </>
+          ) : (
+            <> on the server.</>
+          )}
         </p>
         <p className="text-xs text-gray-700" data-testid="apify-spend">
           {settings.apifySpend.usedUsd === null

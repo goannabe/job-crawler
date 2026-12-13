@@ -272,7 +272,7 @@ export const crawlSettingsViewSchema = crawlSettingsSchema.extend({
     }),
   apifyConfigured: z.boolean().meta({
     description:
-      "Read-only. With crawlRunner queue: false when APIFY_TOKEN or APIFY_ACTOR_ID is missing or the actor has no profile, and the Apify provider then skips its runs. With crawlRunner github: always true, because the token lives in the GitHub Actions secrets and cannot be checked from the web app",
+      "Read-only. With crawlRunner queue: false when APIFY_TOKEN or APIFY_ACTOR_ID is missing or APIFY_PROFILE names an unknown profile, and the Apify provider then skips its runs. With crawlRunner github: always true, because the token lives in the GitHub Actions secrets and cannot be checked from the web app",
   }),
   crawlRunner: z.enum(["queue", "github"]).meta({
     description:

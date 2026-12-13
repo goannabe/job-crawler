@@ -11,15 +11,10 @@ export interface ApifyInputParams {
 
 export interface ApifyProfile {
   id: string;
-  actorIds: string[];
   sourceName: string;
   keptFields: string[];
   personalFields: string[];
   costPerResultUsd?: number;
   buildInput(params: ApifyInputParams): Record<string, unknown>;
   toDraft(item: unknown): JobDraft | null;
-}
-
-export function normaliseActorId(id: string): string {
-  return id.trim().replace("/", "~").toLowerCase();
 }

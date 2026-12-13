@@ -40,6 +40,12 @@ describe("deployment env", () => {
     expect(parseEnv({ DIRECT_DATABASE_URL: "" }).DIRECT_DATABASE_URL).toBeUndefined();
   });
 
+  it("defaults APIFY_PROFILE to jobs-default and trims it", () => {
+    expect(parseEnv({}).APIFY_PROFILE).toBe("jobs-default");
+    expect(parseEnv({ APIFY_PROFILE: " " }).APIFY_PROFILE).toBe("jobs-default");
+    expect(parseEnv({ APIFY_PROFILE: " custom " }).APIFY_PROFILE).toBe("custom");
+  });
+
   it("rejects an unknown runner", () => {
     expect(() => parseEnv({ CRAWL_RUNNER: "kubernetes" })).toThrow();
   });

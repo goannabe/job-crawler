@@ -39,7 +39,6 @@ function parseDate(value?: string): Date | null {
 
 export const jobsDefaultProfile: ApifyProfile = {
   id: "jobs-default",
-  actorIds: ["curious_coder/linkedin-jobs-scraper", "curious_coder~linkedin-jobs-scraper"],
   sourceName: "Apify",
   keptFields: [
     "id",

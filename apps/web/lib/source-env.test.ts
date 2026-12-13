@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@jest/globals";
-import { APIFY_PROFILES } from "@ujc/core/adapters";
 import { apifyConfigured, sourceEnvStatus } from "./source-env";
 
 describe("sourceEnvStatus", () => {
@@ -41,7 +40,7 @@ describe("sourceEnvStatus", () => {
 });
 
 describe("apifyConfigured", () => {
-  const actorId = APIFY_PROFILES[0]!.actorIds[0]!;
+  const actorId = "someone~job-listings";
 
   it("is true in github mode even though the web app has no Apify variables", () => {
     expect(apifyConfigured({}, "github")).toBe(true);
@@ -50,9 +49,12 @@ describe("apifyConfigured", () => {
   it("checks the token, actor id and profile in queue mode", () => {
     expect(apifyConfigured({}, "queue")).toBe(false);
     expect(apifyConfigured({ APIFY_TOKEN: "t" }, "queue")).toBe(false);
-    expect(apifyConfigured({ APIFY_TOKEN: "t", APIFY_ACTOR_ID: "someone/else" }, "queue")).toBe(
-      false,
-    );
+    expect(
+      apifyConfigured(
+        { APIFY_TOKEN: "t", APIFY_ACTOR_ID: actorId, APIFY_PROFILE: "nope" },
+        "queue",
+      ),
+    ).toBe(false);
     expect(apifyConfigured({ APIFY_TOKEN: "t", APIFY_ACTOR_ID: actorId }, "queue")).toBe(true);
   });
 });

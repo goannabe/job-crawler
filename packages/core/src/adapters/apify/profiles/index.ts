@@ -1,25 +1,26 @@
 import type { Env } from "../../../env";
 import { jobsDefaultProfile } from "./jobs-default";
-import { normaliseActorId, type ApifyProfile } from "./types";
+import type { ApifyProfile } from "./types";
 
 export * from "./types";
 
 export const APIFY_PROFILES: ApifyProfile[] = [jobsDefaultProfile];
 
+export const DEFAULT_APIFY_PROFILE = "jobs-default";
+
 export function findApifyProfile(
-  actorId: string | undefined,
+  id: string | undefined,
   profiles: ApifyProfile[] = APIFY_PROFILES,
 ): ApifyProfile | null {
-  if (!actorId) return null;
-  const wanted = normaliseActorId(actorId);
-  return profiles.find((p) => p.actorIds.some((id) => normaliseActorId(id) === wanted)) ?? null;
+  const wanted = (id?.trim() || DEFAULT_APIFY_PROFILE).toLowerCase();
+  return profiles.find((p) => p.id.toLowerCase() === wanted) ?? null;
 }
 
 export type ApifyStatus =
   { configured: true; profile: ApifyProfile } | { configured: false; reason: string };
 
 export function apifyStatus(
-  env: Pick<Env, "APIFY_TOKEN" | "APIFY_ACTOR_ID">,
+  env: Pick<Env, "APIFY_TOKEN" | "APIFY_ACTOR_ID"> & { APIFY_PROFILE?: string },
   profiles: ApifyProfile[] = APIFY_PROFILES,
 ): ApifyStatus {
   const missing = [
@@ -31,11 +32,11 @@ export function apifyStatus(
       configured: false,
       reason: `Apify connector not configured: set ${missing.join(" and ")}`,
     };
-  const profile = findApifyProfile(env.APIFY_ACTOR_ID, profiles);
+  const profile = findApifyProfile(env.APIFY_PROFILE, profiles);
   if (!profile)
     return {
       configured: false,
-      reason: "Apify connector not configured: no profile for this Apify actor",
+      reason: `Apify connector not configured: unknown APIFY_PROFILE "${env.APIFY_PROFILE}"`,
     };
   return { configured: true, profile };
 }

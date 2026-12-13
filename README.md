@@ -10,6 +10,7 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - Cleans every posting into the same format: title, company, city, salary (annualised), remote or on-site, contract type.
 - Groups the same job found on different sites into one listing, with a link to each.
 - Search and filter by keyword, location, salary, remote, contract type, date posted and source.
+- A **Software engineering** page that shows only developer roles across all sources.
 - Sign in with Google to save jobs and track your applications.
 - Admins choose which sources the public site shows, change crawl settings, start a crawl and watch its progress.
 - A public REST API with OpenAPI docs at `/api/docs`.

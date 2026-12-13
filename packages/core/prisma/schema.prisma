@@ -47,6 +47,13 @@ enum EmploymentType {
   @@map("employment_type")
 }
 
+enum RoleCategory {
+  software_engineering
+  other
+
+  @@map("role_category")
+}
+
 enum SalaryPeriod {
   year
   month
@@ -151,6 +158,7 @@ model Job {
   salaryRaw         String?        @map("salary_raw")
   description       String?
   category          String?
+  roleCategory      RoleCategory   @default(other) @map("role_category")
   postedAt          DateTime?      @map("posted_at") @db.Timestamptz(6)
   expiresAt         DateTime?      @map("expires_at") @db.Timestamptz(6)
   dedupeKey         String         @map("dedupe_key")
@@ -167,6 +175,7 @@ model Job {
   @@index([dedupeKey])
   @@index([lastSeenAt], map: "jobs_last_seen_idx")
   @@index([postedAt], map: "jobs_posted_idx")
+  @@index([roleCategory, lastSeenAt], map: "jobs_role_category_last_seen_idx")
   @@map("jobs")
 }
 

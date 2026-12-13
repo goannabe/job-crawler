@@ -14,6 +14,9 @@ export const EMPLOYMENT_TYPES = [
 ] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
+export const ROLE_CATEGORIES = ["software_engineering", "other"] as const;
+export type RoleCategory = (typeof ROLE_CATEGORIES)[number];
+
 export const SALARY_PERIODS = ["year", "month", "day", "hour"] as const;
 export type SalaryPeriod = (typeof SALARY_PERIODS)[number];
 
@@ -69,6 +72,7 @@ export interface NormalizedJob {
   salaryRaw: string | null;
   description: string | null;
   category: string | null;
+  roleCategory: RoleCategory;
   postedAt: Date | null;
   expiresAt: Date | null;
   dedupeKey: string;

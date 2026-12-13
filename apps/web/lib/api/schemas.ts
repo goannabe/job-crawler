@@ -1,6 +1,7 @@
 import {
   EMPLOYMENT_TYPES,
   REMOTE_TYPES,
+  ROLE_CATEGORIES,
   SALARY_PERIODS,
   SAVED_JOB_STATUSES,
   SOURCE_TYPES,
@@ -69,6 +70,10 @@ export const jobsQuerySchema = z.object({
     .enum(SOURCE_TYPES)
     .optional()
     .meta({ description: "Only clusters found on this source type" }),
+  category: z.enum(ROLE_CATEGORIES).optional().meta({
+    description:
+      "Only jobs with this role category. software_engineering is what developers do (software, DevOps, data and ML engineering, QA, security engineering, engineering leadership); other is everything else. A job is judged by its title",
+  }),
   salaryMin: intParam(1, 10_000_000)
     .optional()
     .meta({ description: "Minimum annual salary in GBP" }),
@@ -110,6 +115,7 @@ export const jobSearchResultSchema = z.object({
   region: z.string().nullable(),
   remote: z.enum(REMOTE_TYPES),
   employmentType: z.enum(EMPLOYMENT_TYPES),
+  roleCategory: z.enum(ROLE_CATEGORIES),
   salaryMin: z.number().int().nullable(),
   salaryMax: z.number().int().nullable(),
   salaryPeriod: z.enum(SALARY_PERIODS).nullable(),

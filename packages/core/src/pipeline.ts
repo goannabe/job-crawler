@@ -295,6 +295,7 @@ async function upsertJob(
   sourceId: number,
   rawJobId: number,
   job: NormalizedJob,
+  preserveSeen: Date | null = null,
 ) {
   await db.$transaction(async (tx) => {
     const clusterId = await assignCluster(tx, job.dedupeKey);
@@ -302,8 +303,15 @@ async function upsertJob(
     const now = new Date();
     await tx.job.upsert({
       where: { sourceId_sourceJobId: { sourceId, sourceJobId: job.sourceJobId } },
-      create: values,
-      update: { ...values, updatedAt: now, lastSeenAt: now },
+      create: preserveSeen
+        ? {
+            ...values,
+            firstSeenAt: preserveSeen,
+            lastSeenAt: preserveSeen,
+            updatedAt: preserveSeen,
+          }
+        : values,
+      update: preserveSeen ? values : { ...values, updatedAt: now, lastSeenAt: now },
     });
   });
 }
@@ -319,6 +327,7 @@ export interface RejectedRaw {
 
 export interface ProcessOptions {
   dryRun?: boolean;
+  preserveSeen?: boolean;
 }
 
 export async function processRawBatch(
@@ -377,8 +386,17 @@ export async function processRawBatch(
         continue;
       }
       if (!dryRun) {
-        const job = normalizeDraft({ ...draft, sourceJobId: raw.sourceJobId });
-        await upsertJob(db, source.id, Number(raw.id), job);
+        const job = normalizeDraft(
+          { ...draft, sourceJobId: raw.sourceJobId },
+          { sourceType: source.type },
+        );
+        await upsertJob(
+          db,
+          source.id,
+          Number(raw.id),
+          job,
+          opts.preserveSeen ? raw.fetchedAt : null,
+        );
       }
       processed++;
     } catch (err) {
@@ -422,7 +440,10 @@ export async function reprocessStored(
   let skipped = 0;
   const perSource = new Map<string, ReprocessSourceSummary>();
   for (let i = 0; i < ids.length; i += 200) {
-    const res = await processRawBatch(null, ids.slice(i, i + 200), log, { dryRun });
+    const res = await processRawBatch(null, ids.slice(i, i + 200), log, {
+      dryRun,
+      preserveSeen: true,
+    });
     processed += res.processed;
     skipped += res.skipped;
     for (const r of res.rejected) {

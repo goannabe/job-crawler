@@ -124,6 +124,23 @@ describe("dedupe key", () => {
   });
 });
 
+describe("role category", () => {
+  const draft = (title: string) =>
+    normalizeDraft({ sourceJobId: "1", url: "https://a", title, company: "Acme" });
+
+  it("is set from the title during normalisation", () => {
+    expect(draft("Sr. Back-End Engineer - London").roleCategory).toBe("software_engineering");
+    expect(draft("Sales Engineer (Hybrid)").roleCategory).toBe("other");
+  });
+
+  it("is the same for every title that shares a dedupe key", () => {
+    const a = draft("Sr. Backend Engineer - London");
+    const b = draft("Senior Back-end Engineer (Hybrid)");
+    expect(a.dedupeKey).toBe(b.dedupeKey);
+    expect(a.roleCategory).toBe(b.roleCategory);
+  });
+});
+
 describe("collapseWhitespace", () => {
   it("treats non-breaking spaces as whitespace", () => {
     expect(collapseWhitespace("Senior\u00a0\u00a0Engineer \u00a0 London")).toBe(

@@ -41,11 +41,20 @@ describe("jobsQuerySchema", () => {
     expect(jobsQuerySchema.parse({ pageSize: "101" }).pageSize).toBe(100);
   });
 
+  it("accepts a role category and leaves it unset by default", () => {
+    expect(jobsQuerySchema.parse({ category: "software_engineering" }).category).toBe(
+      "software_engineering",
+    );
+    expect(jobsQuerySchema.parse({ category: "other" }).category).toBe("other");
+    expect(jobsQuerySchema.parse({}).category).toBeUndefined();
+  });
+
   it.each([
     { remote: "unknown" },
     { remote: "moon" },
     { employmentType: "unknown" },
     { source: "bing" },
+    { category: "sales" },
     { sort: "random" },
     { page: "0" },
     { pageSize: "0" },

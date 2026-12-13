@@ -24,6 +24,7 @@ describe("requiredRole", () => {
   it.each([
     "/",
     "/jobs/4",
+    "/software-engineering",
     "/sign-in",
     "/api/v1/jobs",
     "/api/v1/stats",

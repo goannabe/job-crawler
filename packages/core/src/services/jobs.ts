@@ -1,6 +1,6 @@
 import { getDb, Prisma } from "../db";
 import { env } from "../env";
-import type { EmploymentType, RemoteType, SalaryPeriod, SourceType } from "../types";
+import type { EmploymentType, RemoteType, RoleCategory, SalaryPeriod, SourceType } from "../types";
 import { normalizePaging, type Page } from "./pagination";
 import { PUBLIC_SCOPE, seesHidden, visibleSourceSql, type ViewerScope } from "./visibility";
 
@@ -10,6 +10,7 @@ export interface JobSearchParams {
   remote?: RemoteType;
   employmentType?: EmploymentType;
   source?: SourceType;
+  category?: RoleCategory;
   salaryMin?: number;
   postedWithinDays?: number;
   sort?: "newest" | "salary";
@@ -34,6 +35,7 @@ export interface JobSearchResult {
   region: string | null;
   remote: RemoteType;
   employmentType: EmploymentType;
+  roleCategory: RoleCategory;
   salaryMin: number | null;
   salaryMax: number | null;
   salaryPeriod: SalaryPeriod | null;
@@ -59,6 +61,7 @@ export async function searchJobs(
       JOIN sources sv ON sv.id = j.source_id
       WHERE j.cluster_id IS NOT NULL
         ${visibleSourceSql("sv", scope)}
+        ${p.category ? Prisma.sql`AND j.role_category = ${p.category}::role_category` : Prisma.empty}
         AND j.last_seen_at > now() - make_interval(days => ${env().JOB_FRESHNESS_DAYS})
         AND (j.expires_at IS NULL OR j.expires_at > now())
       ORDER BY j.cluster_id, length(coalesce(j.description, '')) DESC, j.posted_at DESC NULLS LAST
@@ -70,6 +73,7 @@ export async function searchJobs(
       r.location_raw    AS "locationRaw",
       r.city, r.region, r.remote,
       r.employment_type AS "employmentType",
+      r.role_category   AS "roleCategory",
       r.salary_min      AS "salaryMin",
       r.salary_max      AS "salaryMax",
       r.salary_period   AS "salaryPeriod",

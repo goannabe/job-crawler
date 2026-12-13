@@ -45,7 +45,7 @@ describe("GET /api/v1/jobs", () => {
     });
     const res = await jobs.GET(
       request(
-        "/api/v1/jobs?q=engineer&location=London&remote=hybrid&employmentType=full_time&source=reed&salaryMin=50000&postedWithinDays=7&sort=salary&page=2&pageSize=10",
+        "/api/v1/jobs?q=engineer&location=London&remote=hybrid&employmentType=full_time&source=reed&category=software_engineering&salaryMin=50000&postedWithinDays=7&sort=salary&page=2&pageSize=10",
       ),
       undefined,
     );
@@ -62,6 +62,7 @@ describe("GET /api/v1/jobs", () => {
         remote: "hybrid",
         employmentType: "full_time",
         source: "reed",
+        category: "software_engineering",
         salaryMin: 50000,
         postedWithinDays: 7,
         sort: "salary",
@@ -70,6 +71,12 @@ describe("GET /api/v1/jobs", () => {
       },
       PUBLIC,
     );
+  });
+
+  it("rejects an unknown category with 400", async () => {
+    const res = await jobs.GET(request("/api/v1/jobs?category=sales"), undefined);
+    expect(res.status).toBe(400);
+    expect(searchJobs).not.toHaveBeenCalled();
   });
 
   it("uses defaults and caps pageSize at 100", async () => {

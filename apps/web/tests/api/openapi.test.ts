@@ -65,6 +65,7 @@ describe("GET /api/v1/openapi.json", () => {
     const byName = Object.fromEntries(params.map((p) => [p.name, p]));
     expect(Object.keys(byName).sort()).toEqual(
       [
+        "category",
         "employmentType",
         "location",
         "page",
@@ -79,6 +80,7 @@ describe("GET /api/v1/openapi.json", () => {
     );
     expect(byName.remote!.schema.enum).toEqual(["onsite", "hybrid", "remote"]);
     expect(byName.source!.schema.enum).toEqual(["reed", "greenhouse", "lever", "jsonld", "apify"]);
+    expect(byName.category!.schema.enum).toEqual(["software_engineering", "other"]);
     expect(byName.salaryMin!.schema.type).toBe("integer");
     expect(byName.q!.required).toBe(false);
     expect(byName.page!.required).toBe(false);

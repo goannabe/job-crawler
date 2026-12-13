@@ -15,7 +15,7 @@ const PUBLIC_ROUTES = [
   "/api/v1/stats",
   "/api/v1/webhooks/stripe",
 ];
-const PUBLIC_PAGES = ["/", "/403", "/jobs/[clusterId]", "/sign-in"];
+const PUBLIC_PAGES = ["/", "/403", "/jobs/[clusterId]", "/sign-in", "/software-engineering"];
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -107,6 +107,27 @@ describe("every guarded route is covered by the proxy and by an in-route check",
       expect(r.source).toContain("scopeFor(user?.role)");
       expect(r.source).toContain('export const dynamic = "force-dynamic"');
     }
+  });
+
+  it("reads the viewer on every public job list page and fixes the category on the software page", () => {
+    const pages = entries("page.tsx");
+    for (const route of ["/", "/software-engineering"]) {
+      const p = pages.find((x) => x.route === route)!;
+      expect(p.source).toContain("scopeFor(user?.role)");
+      expect(p.source).toContain("currentUser()");
+      expect(p.source).toContain("scope={scope}");
+      expect(p.source).toContain('export const dynamic = "force-dynamic"');
+    }
+    const software = pages.find((x) => x.route === "/software-engineering")!;
+    expect(software.source).toContain('fixedCategory="software_engineering"');
+    expect(requiredRole(software.url)).toBeNull();
+    const view = readFileSync(
+      path.resolve(__dirname, "../../components/job-search-view.tsx"),
+      "utf8",
+    );
+    expect(view).toContain("searchJobs(params, scope)");
+    expect(view).toContain("CATEGORY_FILTER_OPTIONS");
+    expect(view).toContain("showCategory={!fixedCategory}");
   });
 
   it("renders every page and route that reads jobs per request, never statically", () => {

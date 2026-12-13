@@ -1,12 +1,14 @@
-import type { JobDraft, NormalizedJob, SalaryPeriod } from "../types";
+import type { JobDraft, NormalizedJob, SalaryPeriod, SourceType } from "../types";
 import { detectRemote, normalizeCompany, normalizeEmployment, normalizeTitle } from "./fields";
 import { parseLocation } from "./location";
+import { classifyNormalizedTitle } from "./role-category";
 import { annualise, inferPeriod, isPlausible, parseSalaryText } from "./salary";
 import { collapseWhitespace, decodeEntities, htmlToText, sha1 } from "./text";
 
 export * from "./fields";
 export * from "./location";
 export * from "./postcodes";
+export * from "./role-category";
 export * from "./salary";
 export * from "./text";
 export * from "./uk-policy";
@@ -25,7 +27,10 @@ export function buildDedupeKey(
   return [job.companyNormalized, job.titleNormalized, place.toLowerCase()].join("|");
 }
 
-export function normalizeDraft(draft: JobDraft): NormalizedJob {
+export function normalizeDraft(
+  draft: JobDraft,
+  opts: { sourceType?: SourceType } = {},
+): NormalizedJob {
   const title = collapseWhitespace(htmlToText(decodeEntities(draft.title)));
   const company = collapseWhitespace(draft.company || "Unknown");
 
@@ -99,6 +104,8 @@ export function normalizeDraft(draft: JobDraft): NormalizedJob {
     salaryRaw,
     description: description ? description.slice(0, MAX_DESCRIPTION) : null,
     category: draft.category?.trim() || null,
+    roleCategory: classifyNormalizedTitle(titleNormalized, { sourceType: opts.sourceType })
+      .category,
     postedAt: validDate(draft.postedAt),
     expiresAt: validDate(draft.expiresAt),
   };

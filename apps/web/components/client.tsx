@@ -8,6 +8,7 @@ export function NavLinks({ admin }: { admin: boolean }) {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "Jobs" },
+    { href: "/software-engineering", label: "Software engineering" },
     ...(admin
       ? [
           { href: "/sources", label: "Crawl settings" },

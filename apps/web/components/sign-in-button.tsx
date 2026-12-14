@@ -7,29 +7,13 @@ export function SignInButton({ returnTo, configured }: { returnTo: string; confi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!configured)
-    return (
-      <div className="space-y-2">
-        <button
-          type="button"
-          className="btn btn-secondary w-full"
-          disabled
-          aria-describedby="not-configured"
-        >
-          Sign in with Google
-        </button>
-        <p id="not-configured" role="status" className="text-sm text-warn">
-          Google sign-in isn&apos;t configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see
-          the README) and restart. Browsing jobs still works without signing in.
-        </p>
-      </div>
-    );
+  if (!configured) return null;
 
   return (
     <div className="space-y-2">
       <button
         type="button"
-        className="btn btn-primary w-full"
+        className="btn btn-secondary w-full"
         disabled={busy}
         onClick={async () => {
           setBusy(true);
@@ -45,7 +29,7 @@ export function SignInButton({ returnTo, configured }: { returnTo: string; confi
           }
         }}
       >
-        {busy ? "Redirecting to Google…" : "Sign in with Google"}
+        {busy ? "Redirecting to Google…" : "Continue with Google"}
       </button>
       {error && (
         <p role="alert" className="text-sm text-danger">

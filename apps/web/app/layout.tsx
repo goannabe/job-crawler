@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               Job Crawler
             </Link>
             <div className="flex flex-wrap items-center justify-end gap-3">
-              <NavLinks admin={user?.role === "admin"} />
+              <NavLinks admin={user?.role === "admin"} signedIn={Boolean(user)} />
               <ThemeSwitch key={theme} initial={theme} />
               <UserMenu
                 user={

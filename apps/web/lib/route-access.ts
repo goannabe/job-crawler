@@ -7,7 +7,7 @@ export type Access =
   | { kind: "json"; status: 401 | 403; code: string; message: string };
 
 const ADMIN_PAGES = ["/sources", "/runs"];
-const USER_PAGES = ["/account"];
+const USER_PAGES = ["/account", "/tracker"];
 const ADMIN_API = ["/api/v1/crawl", "/api/v1/sources"];
 const USER_API = ["/api/v1/me", "/api/v1/billing"];
 

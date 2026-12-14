@@ -19,7 +19,7 @@ const call = (path: string) => proxy.proxy(new NextRequest(`http://localhost:300
 describe("proxy.ts", () => {
   it("redirects a signed-out visitor from admin and account pages to sign-in", async () => {
     state.user = null;
-    for (const path of ["/sources", "/runs", "/account/saved", "/account/billing"]) {
+    for (const path of ["/sources", "/runs", "/account/saved", "/account/billing", "/tracker"]) {
       const res = await call(path);
       expect(res.status).toBe(307);
       expect(res.headers.get("location")).toBe(
@@ -62,6 +62,7 @@ describe("proxy.ts", () => {
     expect((await call("/runs")).headers.get("x-middleware-next")).toBe("1");
     state.user = NORMAL_USER;
     expect((await call("/account/saved")).headers.get("x-middleware-next")).toBe("1");
+    expect((await call("/tracker")).headers.get("x-middleware-next")).toBe("1");
     expect((await call("/api/v1/me")).headers.get("x-middleware-next")).toBe("1");
   });
 

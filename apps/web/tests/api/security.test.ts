@@ -171,7 +171,7 @@ describe("Google sign-in failures land on the sign-in page", () => {
 
   it("shows a fixed message without echoing the error value", () => {
     const page = read("../../app/sign-in/page.tsx");
-    expect(page).toContain("Boolean(sp.error)");
-    expect(page).not.toMatch(/\{\s*sp\.error\s*\}/);
+    expect(page).toContain("signInErrorNotice(");
+    expect(page).not.toMatch(/\{\s*(sp\.error|errorCode)\s*\}/);
   });
 });

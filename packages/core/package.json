@@ -19,7 +19,8 @@
     "./seed": "./src/seed.ts",
     "./env": "./src/env.ts",
     "./auth": "./src/auth/index.ts",
-    "./stripe": "./src/stripe-client.ts"
+    "./stripe": "./src/stripe-client.ts",
+    "./job-input": "./src/job-input.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",

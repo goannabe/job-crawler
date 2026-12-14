@@ -47,6 +47,7 @@ export const config = {
     "/sources/:path*",
     "/runs/:path*",
     "/account/:path*",
+    "/tracker/:path*",
     "/api/v1/crawl/:path*",
     "/api/v1/sources/:path*",
     "/api/v1/me/:path*",

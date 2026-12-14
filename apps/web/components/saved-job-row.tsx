@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import { SAVED_JOB_STATUSES, type SavedJobStatus } from "@ujc/core/types";
+import { SAVED_JOB_STATUSES, type SavedJobOrigin, type SavedJobStatus } from "@ujc/core/types";
 import { apiFetch } from "@/lib/api-client";
+import { STATUS_LABEL } from "@/lib/tracker-board";
 
 export interface SavedJobRowData {
   id: number;
@@ -14,16 +15,9 @@ export interface SavedJobRowData {
   location: string | null;
   status: SavedJobStatus;
   notes: string | null;
+  origin: SavedJobOrigin;
   createdAt: string;
 }
-
-export const STATUS_LABEL: Record<SavedJobStatus, string> = {
-  saved: "Saved",
-  applied: "Applied",
-  interview: "Interview",
-  offer: "Offer",
-  rejected: "Rejected",
-};
 
 export function SavedJobRow({ job }: { job: SavedJobRowData }) {
   const router = useRouter();
@@ -80,7 +74,7 @@ export function SavedJobRow({ job }: { job: SavedJobRowData }) {
             {job.company}
             {job.location && <span className="text-muted"> · {job.location}</span>}
           </p>
-          {job.clusterId === null && (
+          {job.clusterId === null && job.origin === "crawled" && (
             <p className="mt-1 text-xs text-warn">
               This posting is no longer listed. Your saved copy is kept.
             </p>

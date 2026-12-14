@@ -47,7 +47,7 @@ async function ensurePortalConfiguration(stripe: Stripe, log: SetupLog): Promise
     return;
   }
   const created = await stripe.billingPortal.configurations.create({
-    business_profile: { headline: "Manage your UK Job Crawler support" },
+    business_profile: { headline: "Manage your Personal Job Tracker support" },
     features: {
       subscription_cancel: { enabled: true, mode: "at_period_end" },
       payment_method_update: { enabled: true },

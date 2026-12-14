@@ -5,7 +5,7 @@ const html = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>UK Job Crawler API</title>
+    <title>Personal Job Tracker API</title>
   </head>
   <body>
     <script id="api-reference" data-url="/api/v1/openapi.json"></script>

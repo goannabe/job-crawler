@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { isSupporter, listSavedIndex, scopeFor } from "@ujc/core/services";
+import { BrandMark } from "@/components/brand-mark";
 import { NavLinks } from "@/components/client";
 import { SavedJobsProvider } from "@/components/saved-jobs-context";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -37,10 +38,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <header className="sticky top-0 z-10 border-b border-line bg-surface/90 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
             <Link href="/" className="flex items-center gap-2 font-semibold text-fg">
-              <span className="grid size-7 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white">
-                UK
+              <BrandMark size={28} className="shrink-0" />
+              <span>
+                <span className="hidden sm:inline">Personal </span>Job Tracker
               </span>
-              Job Crawler
             </Link>
             <div className="flex flex-wrap items-center justify-end gap-3">
               <NavLinks admin={user?.role === "admin"} signedIn={Boolean(user)} />

@@ -5,6 +5,7 @@ import { getDb } from "../db";
 import { env } from "../env";
 import { parseAdminEmails, resolveRole } from "../services/roles";
 import type { UserRole } from "../types";
+import { hasCredentialAccount, isEmailSignIn, releaseSquattedEmail } from "./squatted-email";
 
 const DEV_SECRET = "dev-only-secret-change-me-before-deploying-0123456789";
 
@@ -20,6 +21,9 @@ export function isGoogleConfigured(): boolean {
   const e = env();
   return Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET);
 }
+
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
 
 const MIN_SECRET_LENGTH = 32;
 
@@ -56,12 +60,33 @@ export function createAuth() {
     secret: authSecret(),
     onAPIError: { errorURL: new URL("/sign-in", e.BETTER_AUTH_URL).toString() },
     database: prismaAdapter(getDb(), { provider: "postgresql" }),
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
+      requireEmailVerification: false,
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
+    },
+    account: {
+      accountLinking: { enabled: true, requireLocalEmailVerified: true },
+    },
     socialProviders: isGoogleConfigured()
       ? {
           google: {
             clientId: e.GOOGLE_CLIENT_ID!,
             clientSecret: e.GOOGLE_CLIENT_SECRET!,
             prompt: "select_account",
+            mapProfileToUser: async (profile) => {
+              try {
+                await releaseSquattedEmail(profile, env().ADMIN_EMAILS);
+              } catch (err) {
+                console.error(
+                  "auth: could not release an unverified password account:",
+                  err instanceof Error ? err.message : "error",
+                );
+              }
+              return {};
+            },
           },
         }
       : {},
@@ -80,7 +105,8 @@ export function createAuth() {
       },
       session: {
         create: {
-          before: async (session) => {
+          before: async (session, ctx) => {
+            if (isEmailSignIn(ctx) && !(await hasCredentialAccount(session.userId))) return false;
             const db = getDb();
             const user = await db.user.findUnique({ where: { id: session.userId } });
             if (user) {
@@ -90,6 +116,11 @@ export function createAuth() {
             }
             return { data: session };
           },
+          after: async (session, ctx) => {
+            if (!session || !isEmailSignIn(ctx)) return;
+            if (await hasCredentialAccount(session.userId)) return;
+            await getDb().session.deleteMany({ where: { id: session.id } });
+          },
         },
       },
     },
@@ -98,15 +129,22 @@ export function createAuth() {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-const g = globalThis as unknown as { __ujcAuth?: Auth };
+const moduleInstance = Symbol("ujc-auth-module");
+
+const g = globalThis as unknown as { __ujcAuth?: Auth; __ujcAuthOwner?: symbol };
 
 export function getAuth(): Auth {
-  g.__ujcAuth ??= createAuth();
+  const stale = process.env.NODE_ENV === "development" && g.__ujcAuthOwner !== moduleInstance;
+  if (!g.__ujcAuth || stale) {
+    g.__ujcAuth = createAuth();
+    g.__ujcAuthOwner = moduleInstance;
+  }
   return g.__ujcAuth;
 }
 
 export function resetAuth(): void {
   g.__ujcAuth = undefined;
+  g.__ujcAuthOwner = undefined;
 }
 
 export async function getSessionUser(headers: Headers): Promise<SessionUser | null> {

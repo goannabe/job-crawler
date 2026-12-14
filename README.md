@@ -11,7 +11,8 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - Groups the same job found on different sites into one listing, with a link to each.
 - Search and filter by keyword, location, salary, remote, contract type, date posted and source.
 - A **Software engineering** page that shows only developer roles across all sources.
-- Sign in with Google to save jobs and track your applications.
+- A job application tracker: a board with Saved, Applied, Interview, Offer and Rejected columns. Drag cards between columns, keep notes and the date applied, and add jobs from anywhere by pasting a link (Greenhouse, Lever or any page with `JobPosting` data) or typing the details in.
+- Sign in with email and password, or with Google.
 - Admins choose which sources the public site shows, change crawl settings, start a crawl and watch its progress.
 - A public REST API with OpenAPI docs at `/api/docs`.
 - Stripe test-mode payments (demo only, no real money).
@@ -29,7 +30,7 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - **App:** Next.js 16, React, TypeScript
 - **Data:** PostgreSQL with Prisma, Redis
 - **Crawling:** a Node worker with a BullMQ queue locally, GitHub Actions in production
-- **Auth and payments:** Better Auth (Google sign-in), Stripe
+- **Auth and payments:** Better Auth (email/password and Google), Stripe
 - **Testing and CI:** Jest, GitHub Actions
 - **Hosting:** Vercel, Neon (Postgres), Upstash (Redis); Docker Compose for running it all locally
 - **Deploys:** every merge to `main` that passes CI runs the database migrations, deploys to Vercel and smoke-tests the live site (`.github/workflows/deploy.yml`); `/api/health` reports 503 if the database is missing a migration
@@ -46,7 +47,7 @@ npm run crawl -- --all --inline     # fetches jobs (Greenhouse and Lever need no
 npm run dev                         # http://localhost:3000
 ```
 
-API keys are optional. Add them to `.env` to turn on the matching features: `REED_API_KEY` for Reed, Google OAuth keys for sign-in, a Stripe test key for payments. `.env.example` lists them by feature.
+API keys are optional. Add them to `.env` to turn on the matching features: `REED_API_KEY` for Reed, Google OAuth keys for Google sign-in (email/password sign-in needs no keys), a Stripe test key for payments. `.env.example` lists them by feature.
 
 To run everything in containers instead: `docker compose up --build`.
 

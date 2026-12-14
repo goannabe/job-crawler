@@ -84,3 +84,9 @@ export type UserRole = (typeof USER_ROLES)[number];
 
 export const SAVED_JOB_STATUSES = ["saved", "applied", "interview", "offer", "rejected"] as const;
 export type SavedJobStatus = (typeof SAVED_JOB_STATUSES)[number];
+
+export const SAVED_JOB_ORIGINS = ["crawled", "manual", "imported"] as const;
+export type SavedJobOrigin = (typeof SAVED_JOB_ORIGINS)[number];
+
+export const USER_SAVED_JOB_ORIGINS = ["manual", "imported"] as const;
+export type UserSavedJobOrigin = (typeof USER_SAVED_JOB_ORIGINS)[number];

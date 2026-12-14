@@ -3,6 +3,7 @@ import {
   REMOTE_TYPES,
   ROLE_CATEGORIES,
   SALARY_PERIODS,
+  SAVED_JOB_ORIGINS,
   SAVED_JOB_STATUSES,
   SOURCE_TYPES,
   USER_ROLES,
@@ -14,6 +15,7 @@ import {
   crawlSettingsSchema,
   RUN_STATUSES,
   savedJobCreateSchema,
+  savedJobManualSchema,
   savedJobPatchSchema,
   sourceVisibilityPatchSchema,
 } from "@ujc/core/services";
@@ -337,13 +339,53 @@ export const savedJobSchema = z.object({
   location: z.string().nullable(),
   status: z.enum(SAVED_JOB_STATUSES),
   notes: z.string().nullable(),
+  url: z.string().nullable().meta({ description: "Link to the original posting, when known" }),
+  salaryText: z.string().nullable(),
+  appliedAt: z.string().nullable().meta({ description: "Date applied, YYYY-MM-DD" }),
+  origin: z.enum(SAVED_JOB_ORIGINS).meta({
+    description:
+      "crawled: saved from a listing (details are read-only). manual: typed in by the user. imported: filled from a pasted link",
+  }),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
 
+export const importPreviewBodySchema = z.strictObject({
+  url: z.string().trim().min(1).max(2000).meta({ description: "Link to a single job posting" }),
+});
+
+export const importPreviewResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    job: z.object({
+      title: z.string(),
+      company: z.string(),
+      location: z.string().nullable(),
+      url: z.string(),
+      salaryText: z.string().nullable(),
+      descriptionSnippet: z.string().nullable(),
+    }),
+  }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.enum([
+      "invalid_url",
+      "unsupported_site",
+      "blocked_url",
+      "not_found",
+      "timeout",
+      "too_large",
+      "unsupported_content",
+      "multiple_jobs",
+      "no_job_found",
+      "fetch_failed",
+    ]),
+  }),
+]);
+
 export const savedJobPageSchema = pageOf(savedJobSchema);
 
-export { billingCheckoutSchema, savedJobCreateSchema, savedJobPatchSchema };
+export { billingCheckoutSchema, savedJobCreateSchema, savedJobManualSchema, savedJobPatchSchema };
 
 export const billingQuerySchema = z.object({
   checkout_session: checkoutSessionIdSchema.optional().meta({

@@ -156,6 +156,9 @@ describe("GET /api/v1/jobs", () => {
       hit: async () => {
         throw new Error("redis down");
       },
+      peek: async () => {
+        throw new Error("redis down");
+      },
     });
     searchJobs.mockResolvedValue(page);
     const res = await jobs.GET(request("/api/v1/jobs"), undefined);

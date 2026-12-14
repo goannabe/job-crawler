@@ -8,6 +8,7 @@ export interface RateLimitHit {
 
 export interface RateLimitStore {
   hit(key: string, windowMs: number): Promise<RateLimitHit>;
+  peek(key: string, windowMs: number): Promise<RateLimitHit | null>;
 }
 
 export const RATE_LIMITS = {
@@ -15,6 +16,16 @@ export const RATE_LIMITS = {
   write: { limit: APP_CONFIG.rateLimit.adminWrite, windowMs: APP_CONFIG.rateLimit.windowMs },
   webhook: { limit: APP_CONFIG.rateLimit.webhook, windowMs: APP_CONFIG.rateLimit.windowMs },
   userWrite: { limit: APP_CONFIG.rateLimit.userWrite, windowMs: APP_CONFIG.rateLimit.windowMs },
+  authSignIn: { limit: APP_CONFIG.rateLimit.authSignIn, windowMs: APP_CONFIG.rateLimit.windowMs },
+  authSignInEmail: {
+    limit: APP_CONFIG.rateLimit.authSignInEmail,
+    windowMs: APP_CONFIG.rateLimit.authEmailWindowMs,
+  },
+  authSignUp: { limit: APP_CONFIG.rateLimit.authSignUp, windowMs: APP_CONFIG.rateLimit.windowMs },
+  importPreview: {
+    limit: APP_CONFIG.rateLimit.importPreview,
+    windowMs: APP_CONFIG.rateLimit.importPreviewWindowMs,
+  },
 } as const;
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;
@@ -48,6 +59,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
     }
   }
 
+  async peek(key: string): Promise<RateLimitHit | null> {
+    const current = this.windows.get(key);
+    return current && current.resetAtMs > this.now() ? { ...current } : null;
+  }
+
   async hit(key: string, windowMs: number): Promise<RateLimitHit> {
     const now = this.now();
     if (!this.windows.has(key) && this.windows.size >= this.maxKeys) this.evict(now);
@@ -67,6 +83,12 @@ local count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 local ttl = redis.call('PTTL', KEYS[1])
 if ttl < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) ttl = tonumber(ARGV[1]) end
+return {count, ttl}
+`;
+
+const PEEK_SCRIPT = `
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+local ttl = redis.call('PTTL', KEYS[1])
 return {count, ttl}
 `;
 
@@ -96,6 +118,16 @@ export class RedisRateLimitStore implements RateLimitStore {
   }
 
   async hit(key: string, windowMs: number): Promise<RateLimitHit> {
+    const [count, ttl] = await this.run(HIT_SCRIPT, key, String(windowMs));
+    return { count, resetAtMs: this.now() + ttl };
+  }
+
+  async peek(key: string): Promise<RateLimitHit | null> {
+    const [count, ttl] = await this.run(PEEK_SCRIPT, key);
+    return count > 0 && ttl > 0 ? { count, resetAtMs: this.now() + ttl } : null;
+  }
+
+  private async run(script: string, key: string, ...args: string[]): Promise<[number, number]> {
     if (this.now() < this.downUntil) throw new Error("rate limit store is down, skipping Redis");
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -105,10 +137,9 @@ export class RedisRateLimitStore implements RateLimitStore {
       });
       const run = async () => {
         const client = await this.client();
-        return (await client.eval(HIT_SCRIPT, 1, key, String(windowMs))) as [number, number];
+        return (await client.eval(script, 1, key, ...args)) as [number, number];
       };
-      const [count, ttl] = await Promise.race([run(), timeout]);
-      return { count, resetAtMs: this.now() + ttl };
+      return await Promise.race([run(), timeout]);
     } catch (err) {
       this.downUntil = this.now() + this.retryAfterMs;
       throw err;
@@ -153,9 +184,10 @@ export async function checkRateLimit(
   rateStore: RateLimitStore = getRateLimitStore(),
   now: () => number = Date.now,
   fallback: RateLimitStore = getFallbackStore(),
+  subject?: string,
 ): Promise<RateLimitResult> {
   const { limit, windowMs } = RATE_LIMITS[kind];
-  const key = `ujc:rl:${kind}:${clientIp(req)}`;
+  const key = `ujc:rl:${kind}:${subject ?? clientIp(req)}`;
   let hit: RateLimitHit;
   try {
     hit = await rateStore.hit(key, windowMs);
@@ -185,5 +217,32 @@ export function rateLimitHeaders(result: RateLimitResult): Record<string, string
     "X-RateLimit-Limit": String(result.limit),
     "X-RateLimit-Remaining": String(result.remaining),
     "X-RateLimit-Reset": String(result.resetAtSeconds),
+  };
+}
+
+export async function peekRateLimit(
+  req: Request,
+  kind: RateLimitKind,
+  rateStore: RateLimitStore = getRateLimitStore(),
+  now: () => number = Date.now,
+  fallback: RateLimitStore = getFallbackStore(),
+  subject?: string,
+): Promise<RateLimitResult> {
+  const { limit, windowMs } = RATE_LIMITS[kind];
+  const key = `ujc:rl:${kind}:${subject ?? clientIp(req)}`;
+  let seen: RateLimitHit | null;
+  try {
+    seen = await rateStore.peek(key, windowMs);
+  } catch {
+    seen = await fallback.peek(key, windowMs);
+  }
+  const count = seen?.count ?? 0;
+  const resetAtMs = seen?.resetAtMs ?? now() + windowMs;
+  return {
+    allowed: count < limit,
+    limit,
+    remaining: Math.max(0, limit - count),
+    resetAtSeconds: Math.ceil(resetAtMs / 1000),
+    retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - now()) / 1000)),
   };
 }

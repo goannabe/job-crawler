@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "@jest/globals";
 import { NotFoundError } from "../errors";
 import {
   deleteSavedJob,
+  listBoardSavedJobs,
   listSavedIndex,
   listSavedJobs,
   saveJob,
@@ -112,6 +113,52 @@ describe("saved jobs CRUD", () => {
     const applied = await listSavedJobs(a.id, { status: "applied" });
     expect(applied.total).toBe(2);
     expect(applied.data.every((j) => j.status === "applied")).toBe(true);
+  });
+
+  it("lists the board newest-updated first, only for the caller, and flags a cap", async () => {
+    const { a, b } = await twoUsers();
+    const ids: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await createCluster(`Board ${i}`, "Acme");
+      ids.push((await saveJob(a.id, { clusterId: c.id })).job.id);
+    }
+    const other = await createCluster("Not mine", "Beta");
+    await saveJob(b.id, { clusterId: other.id });
+    await updateSavedJob(a.id, ids[0]!, { status: "applied" });
+
+    const board = await listBoardSavedJobs(a.id);
+    expect(board.data.map((j) => j.id)).toEqual([ids[0], ids[2], ids[1]]);
+    expect(board.total).toBe(3);
+    expect(board.capped).toBe(false);
+
+    const capped = await listBoardSavedJobs(a.id, undefined, 2);
+    expect(capped.data).toHaveLength(2);
+    expect(capped.total).toBe(3);
+    expect(capped.capped).toBe(true);
+  });
+
+  it("does not flag the cap when the total equals it", async () => {
+    const { a } = await twoUsers();
+    for (let i = 0; i < 3; i++) {
+      const c = await createCluster(`Edge ${i}`, "Acme");
+      await saveJob(a.id, { clusterId: c.id });
+    }
+    const exact = await listBoardSavedJobs(a.id, undefined, 3);
+    expect(exact.data).toHaveLength(3);
+    expect(exact.total).toBe(3);
+    expect(exact.capped).toBe(false);
+    expect((await listBoardSavedJobs(a.id, undefined, 4)).capped).toBe(false);
+    expect((await listBoardSavedJobs(a.id, undefined, 2)).capped).toBe(true);
+  });
+
+  it("keeps the snapshot of a board job whose cluster is gone", async () => {
+    const { a } = await twoUsers();
+    const c = await createCluster("Gone", "Acme");
+    await saveJob(a.id, { clusterId: c.id });
+    await db().jobCluster.delete({ where: { id: c.id } });
+    const board = await listBoardSavedJobs(a.id);
+    expect(board.data).toHaveLength(1);
+    expect(board.data[0]).toMatchObject({ clusterId: null, title: "Gone" });
   });
 
   it("builds a cluster-to-saved-id index", async () => {

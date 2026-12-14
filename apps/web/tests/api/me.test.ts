@@ -6,11 +6,15 @@ const saveJob = jest.fn<(userId: string, input: unknown, scope: unknown) => Prom
 const updateSavedJob =
   jest.fn<(userId: string, id: number, patch: unknown, scope: unknown) => Promise<unknown>>();
 const deleteSavedJob = jest.fn<(userId: string, id: number) => Promise<void>>();
+const createManualSavedJob = jest.fn<(userId: string, input: unknown) => Promise<unknown>>();
+const previewJobFromUrl = jest.fn<(url: string) => Promise<unknown>>();
 
 let errors: typeof import("@ujc/core/errors");
 let me: typeof import("@/app/api/v1/me/route");
 let saved: typeof import("@/app/api/v1/me/saved-jobs/route");
 let savedOne: typeof import("@/app/api/v1/me/saved-jobs/[id]/route");
+let manual: typeof import("@/app/api/v1/me/saved-jobs/manual/route");
+let importPreview: typeof import("@/app/api/v1/me/saved-jobs/import-preview/route");
 
 beforeAll(async () => {
   jest.resetModules();
@@ -21,17 +25,29 @@ beforeAll(async () => {
     saveJob,
     updateSavedJob,
     deleteSavedJob,
+    createManualSavedJob,
+    previewJobFromUrl,
   }));
   errors = await import("@ujc/core/errors");
   me = await import("@/app/api/v1/me/route");
   saved = await import("@/app/api/v1/me/saved-jobs/route");
   savedOne = await import("@/app/api/v1/me/saved-jobs/[id]/route");
+  manual = await import("@/app/api/v1/me/saved-jobs/manual/route");
+  importPreview = await import("@/app/api/v1/me/saved-jobs/import-preview/route");
 });
 
 beforeEach(async () => {
   await freshLimiter();
   state.user = NORMAL_USER;
-  for (const m of [listSavedJobs, saveJob, updateSavedJob, deleteSavedJob]) m.mockReset();
+  for (const m of [
+    listSavedJobs,
+    saveJob,
+    updateSavedJob,
+    deleteSavedJob,
+    createManualSavedJob,
+    previewJobFromUrl,
+  ])
+    m.mockReset();
 });
 
 const row = {
@@ -42,6 +58,10 @@ const row = {
   location: "London",
   status: "saved",
   notes: null,
+  url: null,
+  salaryText: null,
+  appliedAt: null,
+  origin: "crawled",
   createdAt: new Date("2026-12-10T10:00:00Z"),
   updatedAt: new Date("2026-12-10T10:00:00Z"),
 };
@@ -319,5 +339,214 @@ describe("DELETE /api/v1/me/saved-jobs/{id}", () => {
     );
     expect(cross.status).toBe(403);
     expect(deleteSavedJob).not.toHaveBeenCalled();
+  });
+});
+
+const postTo = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  request(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
+const MANUAL = "/api/v1/me/saved-jobs/manual";
+const PREVIEW = "/api/v1/me/saved-jobs/import-preview";
+
+describe("POST /api/v1/me/saved-jobs/manual", () => {
+  it("creates a manual job for the caller and returns 201", async () => {
+    createManualSavedJob.mockResolvedValue({ ...row, clusterId: null, origin: "manual" });
+    const res = await manual.POST(
+      postTo(MANUAL, {
+        title: "  Backend Engineer ",
+        company: "Acme",
+        url: "https://example.com/jobs/1",
+        status: "applied",
+        appliedAt: "2026-12-01",
+        location: "",
+      }),
+      undefined,
+    );
+    expect(res.status).toBe(201);
+    expect(createManualSavedJob).toHaveBeenCalledWith("user-1", {
+      title: "Backend Engineer",
+      company: "Acme",
+      url: "https://example.com/jobs/1",
+      status: "applied",
+      appliedAt: "2026-12-01",
+      location: null,
+    });
+    expect((await res.json()).origin).toBe("manual");
+  });
+
+  it("passes the imported origin through", async () => {
+    createManualSavedJob.mockResolvedValue(row);
+    await manual.POST(
+      postTo(MANUAL, { title: "Dev", company: "A", origin: "imported" }),
+      undefined,
+    );
+    expect(createManualSavedJob).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({ origin: "imported" }),
+    );
+  });
+
+  it.each([
+    ["no title", { company: "A" }],
+    ["no company", { title: "Dev" }],
+    ["blank title", { title: "   ", company: "A" }],
+    ["title over 200 chars", { title: "x".repeat(201), company: "A" }],
+    ["crawled origin", { title: "Dev", company: "A", origin: "crawled" }],
+    ["a cluster id", { title: "Dev", company: "A", clusterId: 3 }],
+    ["a javascript: link", { title: "Dev", company: "A", url: "javascript:alert(1)" }],
+    ["a link with credentials", { title: "Dev", company: "A", url: "https://a:b@example.com/" }],
+    ["an impossible date", { title: "Dev", company: "A", appliedAt: "2026-02-30" }],
+    ["a bad status", { title: "Dev", company: "A", status: "hired" }],
+  ])("returns 400 for %s", async (_name, body) => {
+    const res = await manual.POST(postTo(MANUAL, body), undefined);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_input");
+    expect(createManualSavedJob).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 with a clear code at the 1000 job cap", async () => {
+    createManualSavedJob.mockRejectedValue(
+      new errors.ConflictError("You can keep up to 1000 jobs", "saved_jobs_limit"),
+    );
+    const res = await manual.POST(postTo(MANUAL, { title: "Dev", company: "A" }), undefined);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("saved_jobs_limit");
+  });
+
+  it("is 401 when signed out and 403 cross-site", async () => {
+    state.user = null;
+    expect(
+      (await manual.POST(postTo(MANUAL, { title: "Dev", company: "A" }), undefined)).status,
+    ).toBe(401);
+    state.user = NORMAL_USER;
+    const cross = await manual.POST(
+      postTo(MANUAL, { title: "Dev", company: "A" }, { origin: "https://evil.example" }),
+      undefined,
+    );
+    expect(cross.status).toBe(403);
+    expect(createManualSavedJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /api/v1/me/saved-jobs/{id} details", () => {
+  it("passes edited details and the date applied to the service", async () => {
+    updateSavedJob.mockResolvedValue(row);
+    const res = await savedOne.PATCH(
+      idReq("7", "PATCH", {
+        title: "Staff Engineer",
+        salaryText: "£90k",
+        appliedAt: "2026-12-02",
+        url: null,
+      }),
+      idCtx("7"),
+    );
+    expect(res.status).toBe(200);
+    expect(updateSavedJob).toHaveBeenCalledWith(
+      "user-1",
+      7,
+      { title: "Staff Engineer", salaryText: "£90k", appliedAt: "2026-12-02", url: null },
+      { includeHidden: false },
+    );
+  });
+
+  it("answers 400 read_only_fields when the service refuses a crawled job's snapshot", async () => {
+    updateSavedJob.mockRejectedValue(new errors.BadRequestError("read only", "read_only_fields"));
+    const res = await savedOne.PATCH(idReq("7", "PATCH", { title: "Hacked" }), idCtx("7"));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("read_only_fields");
+  });
+
+  it.each([
+    ["empty title", { title: "" }],
+    ["unsafe url", { url: "javascript:alert(1)" }],
+    ["bad date", { appliedAt: "01/12/2026" }],
+    ["origin is not editable", { origin: "manual" }],
+  ])("returns 400 for %s", async (_name, body) => {
+    const res = await savedOne.PATCH(idReq("7", "PATCH", body), idCtx("7"));
+    expect(res.status).toBe(400);
+    expect(updateSavedJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/v1/me/saved-jobs/import-preview", () => {
+  it("returns the preview without saving anything", async () => {
+    const job = {
+      title: "Dev",
+      company: "Acme",
+      location: "Leeds",
+      url: "https://careers.example.com/jobs/1",
+      salaryText: null,
+      descriptionSnippet: null,
+    };
+    previewJobFromUrl.mockResolvedValue({ ok: true, job });
+    const res = await importPreview.POST(
+      postTo(PREVIEW, { url: " https://careers.example.com/jobs/1 " }),
+      undefined,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, job });
+    expect(previewJobFromUrl).toHaveBeenCalledWith("https://careers.example.com/jobs/1");
+    expect(createManualSavedJob).not.toHaveBeenCalled();
+  });
+
+  it("answers 200 with a reason when no preview can be made", async () => {
+    previewJobFromUrl.mockResolvedValue({ ok: false, reason: "unsupported_site" });
+    const res = await importPreview.POST(
+      postTo(PREVIEW, { url: "https://www.linkedin.com/jobs/view/1" }),
+      undefined,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: false, reason: "unsupported_site" });
+  });
+
+  it.each([
+    ["no url", {}],
+    ["an empty url", { url: "   " }],
+    ["a non-string url", { url: 5 }],
+    ["an over-long url", { url: `https://example.com/${"a".repeat(2000)}` }],
+    ["extra fields", { url: "https://example.com/", method: "POST" }],
+  ])("returns 400 for %s", async (_name, body) => {
+    const res = await importPreview.POST(postTo(PREVIEW, body), undefined);
+    expect(res.status).toBe(400);
+    expect(previewJobFromUrl).not.toHaveBeenCalled();
+  });
+
+  it("is 401 when signed out and 403 cross-site, without fetching", async () => {
+    state.user = null;
+    expect(
+      (await importPreview.POST(postTo(PREVIEW, { url: "https://example.com/" }), undefined))
+        .status,
+    ).toBe(401);
+    state.user = NORMAL_USER;
+    const cross = await importPreview.POST(
+      postTo(PREVIEW, { url: "https://example.com/" }, { "sec-fetch-site": "cross-site" }),
+      undefined,
+    );
+    expect(cross.status).toBe(403);
+    expect(previewJobFromUrl).not.toHaveBeenCalled();
+  });
+
+  it("limits each user to 20 previews an hour, whatever their IP", async () => {
+    previewJobFromUrl.mockResolvedValue({ ok: false, reason: "no_job_found" });
+    const call = (ip: string) =>
+      importPreview.POST(
+        postTo(PREVIEW, { url: "https://example.com/" }, { "x-forwarded-for": ip }),
+        undefined,
+      );
+    for (let i = 0; i < 20; i++) expect((await call(`198.51.100.${i + 1}`)).status).toBe(200);
+    const blocked = await call("198.51.100.200");
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).error.code).toBe("rate_limited");
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(60);
+    expect(blocked.headers.get("x-ratelimit-limit")).toBe("20");
+    expect(blocked.headers.get("x-ratelimit-remaining")).toBe("0");
+    expect(previewJobFromUrl).toHaveBeenCalledTimes(20);
+
+    state.user = ADMIN_USER;
+    expect((await call("198.51.100.201")).status).toBe(200);
   });
 });

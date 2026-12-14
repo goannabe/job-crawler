@@ -15,7 +15,10 @@ import {
   meSchema,
   runPageSchema,
   runsQuerySchema,
+  importPreviewBodySchema,
+  importPreviewResultSchema,
   savedJobCreateSchema,
+  savedJobManualSchema,
   savedJobPageSchema,
   savedJobPatchSchema,
   savedJobSchema,
@@ -93,7 +96,7 @@ export function buildOpenApiDocument(): JsonSchema {
       title: "UK Job Crawler API",
       version: "1.0.0",
       description:
-        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings and source visibility. Sign in with Google at /sign-in: the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
+        "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings and source visibility. Sign in at /sign-in (email and password, or Google): the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, link imports to 20 per hour per user, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",
     },
     servers: [{ url: "/" }],
     tags: [
@@ -200,10 +203,50 @@ export function buildOpenApiDocument(): JsonSchema {
           },
         },
       },
+      "/api/v1/me/saved-jobs/manual": {
+        post: {
+          tags: ["Account"],
+          summary: "Add a job by hand or from an import preview",
+          description:
+            "Creates a job that is not linked to a listing. origin is manual (default) or imported (the form was filled from an import preview); crawled cannot be chosen. At most 1000 saved jobs per user (409 saved_jobs_limit).",
+          security: userSecurity,
+          requestBody: { required: true, content: jsonContent(ref("SavedJobManualCreate")) },
+          responses: {
+            "201": { description: "Created", content: jsonContent(ref("SavedJob")) },
+            "400": errorResponse("Invalid body"),
+            "401": unauthorized,
+            "403": crossSite,
+            "409": errorResponse("The 1000 saved jobs limit is reached (saved_jobs_limit)"),
+            "429": rateLimited,
+          },
+        },
+      },
+      "/api/v1/me/saved-jobs/import-preview": {
+        post: {
+          tags: ["Account"],
+          summary: "Read a job posting from a link, without saving it",
+          description:
+            "Server-side fetch of a public job page. Greenhouse and Lever links use their public APIs; other pages are read for schema.org JobPosting data. LinkedIn and Indeed are not read (reason unsupported_site). Only http/https on the default ports, never private addresses; at most 3 redirects, 8 seconds, 2 MB. Always answers 200 with ok true and a job, or ok false and a reason. Limited to 20 requests per hour per user.",
+          security: userSecurity,
+          requestBody: { required: true, content: jsonContent(ref("ImportPreviewRequest")) },
+          responses: {
+            "200": {
+              description: "A preview, or the reason none could be made",
+              content: jsonContent(ref("ImportPreviewResult")),
+            },
+            "400": errorResponse("Invalid body"),
+            "401": unauthorized,
+            "403": crossSite,
+            "429": rateLimited,
+          },
+        },
+      },
       "/api/v1/me/saved-jobs/{id}": {
         patch: {
           tags: ["Account"],
-          summary: "Change a saved job's status or notes",
+          summary: "Change a saved job's status, notes or details",
+          description:
+            "Jobs added by hand or imported can change title, company, location, url, salaryText and appliedAt. Jobs saved from a listing keep those details (400 read_only_fields) but can set appliedAt. Moving a job to applied sets appliedAt to today when it is empty.",
           security: userSecurity,
           parameters: [savedJobId],
           requestBody: { required: true, content: jsonContent(ref("SavedJobPatch")) },
@@ -437,7 +480,7 @@ export function buildOpenApiDocument(): JsonSchema {
           in: "cookie",
           name: "better-auth.session_token",
           description:
-            "HttpOnly session cookie set by Google sign-in at /sign-in (named __Secure-better-auth.session_token over HTTPS)",
+            "HttpOnly session cookie set by sign-in at /sign-in (named __Secure-better-auth.session_token over HTTPS)",
         },
       },
       schemas: {
@@ -450,6 +493,9 @@ export function buildOpenApiDocument(): JsonSchema {
         SavedJobPage: toJson(savedJobPageSchema),
         SavedJobCreate: toJson(savedJobCreateSchema, "input"),
         SavedJobPatch: toJson(savedJobPatchSchema, "input"),
+        SavedJobManualCreate: toJson(savedJobManualSchema, "input"),
+        ImportPreviewRequest: toJson(importPreviewBodySchema, "input"),
+        ImportPreviewResult: toJson(importPreviewResultSchema),
         BillingCheckout: toJson(billingCheckoutSchema, "input"),
         BillingUrl: toJson(billingUrlSchema),
         BillingOverview: toJson(billingOverviewSchema),

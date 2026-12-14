@@ -288,6 +288,14 @@ model Verification {
   @@map("verifications")
 }
 
+enum SavedJobOrigin {
+  crawled
+  manual
+  imported
+
+  @@map("saved_job_origin")
+}
+
 model SavedJob {
   id               Int            @id @default(autoincrement())
   userId           String         @map("user_id")
@@ -297,6 +305,10 @@ model SavedJob {
   locationSnapshot String?        @map("location_snapshot")
   status           SavedJobStatus @default(saved)
   notes            String?
+  url              String?
+  salaryText       String?        @map("salary_text")
+  appliedAt        DateTime?      @map("applied_at") @db.Date
+  origin           SavedJobOrigin @default(crawled)
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
 

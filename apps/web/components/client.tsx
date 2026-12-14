@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-export function NavLinks({ admin }: { admin: boolean }) {
+export function NavLinks({ admin, signedIn }: { admin: boolean; signedIn: boolean }) {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "Jobs" },
     { href: "/software-engineering", label: "Software engineering" },
+    ...(signedIn ? [{ href: "/tracker", label: "Tracker" }] : []),
     ...(admin
       ? [
           { href: "/sources", label: "Crawl settings" },

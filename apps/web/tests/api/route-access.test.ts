@@ -11,12 +11,16 @@ describe("requiredRole", () => {
     ["/api/v1/sources", "admin"],
     ["/api/v1/sources/reed-software", "admin"],
     ["/account/saved", "user"],
+    ["/tracker", "user"],
+    ["/tracker/anything", "user"],
     ["/account/billing", "user"],
     ["/api/v1/me", "user"],
     ["/api/v1/me/billing", "user"],
     ["/api/v1/billing/checkout", "user"],
     ["/api/v1/billing/portal", "user"],
     ["/api/v1/me/saved-jobs/3", "user"],
+    ["/api/v1/me/saved-jobs/manual", "user"],
+    ["/api/v1/me/saved-jobs/import-preview", "user"],
   ])("%s needs %s", (path, role) => {
     expect(requiredRole(path)).toBe(role);
   });
@@ -44,6 +48,10 @@ describe("decideAccess", () => {
       kind: "redirect",
       to: "/sign-in?returnTo=%2Fsources%3Fa%3D1",
     });
+    expect(decideAccess("/tracker", "?view=list", null)).toEqual({
+      kind: "redirect",
+      to: signInUrl("/tracker", "?view=list"),
+    });
     expect(decideAccess("/account/saved", "", null)).toEqual({
       kind: "redirect",
       to: signInUrl("/account/saved"),
@@ -70,6 +78,7 @@ describe("decideAccess", () => {
     expect(decideAccess("/sources", "", "admin")).toEqual({ kind: "allow" });
     expect(decideAccess("/api/v1/crawl/runs", "", "admin")).toEqual({ kind: "allow" });
     expect(decideAccess("/account/saved", "", "user")).toEqual({ kind: "allow" });
+    expect(decideAccess("/tracker", "?view=list", "user")).toEqual({ kind: "allow" });
     expect(decideAccess("/api/v1/me/saved-jobs", "", "user")).toEqual({ kind: "allow" });
   });
 

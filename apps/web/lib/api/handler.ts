@@ -60,9 +60,24 @@ export function apiRoute<Ctx = unknown>(
         response = toErrorResponse(err);
       }
     }
-    for (const [k, v] of Object.entries(headers)) response.headers.set(k, v);
+    for (const [k, v] of Object.entries(headers))
+      if (!response.headers.has(k)) response.headers.set(k, v);
     if (options.viewer)
       for (const [k, v] of Object.entries(VIEWER_HEADERS)) response.headers.set(k, v);
     return response;
   };
+}
+
+export async function enforceUserLimit(
+  req: Request,
+  kind: RateLimitKind,
+  userId: string,
+  message = "Too many requests, slow down",
+): Promise<void> {
+  const result = await checkRateLimit(req, kind, undefined, undefined, undefined, userId);
+  if (result.allowed) return;
+  throw new ApiError(429, "rate_limited", message, undefined, {
+    ...rateLimitHeaders(result),
+    "Retry-After": String(result.retryAfterSeconds),
+  });
 }

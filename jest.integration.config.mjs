@@ -25,6 +25,7 @@ export default {
     "!**/generated/**",
     "!**/test-support/**",
     "!**/integration/**",
+    "!**/import/**",
   ],
   coverageDirectory: "<rootDir>/../../coverage/integration",
   coverageReporters: ["json-summary", "lcov", "text-summary"],

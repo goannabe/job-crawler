@@ -88,6 +88,9 @@ describe("checkRateLimit", () => {
       hit: async () => {
         throw new Error("redis down");
       },
+      peek: async () => {
+        throw new Error("redis down");
+      },
     };
 
     it("falls back to a per-instance limiter that still counts and blocks", async () => {

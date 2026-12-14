@@ -54,7 +54,7 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
   if (!user)
     return (
       <Link href="/sign-in" className="btn btn-secondary">
-        Sign in with Google
+        Sign in
       </Link>
     );
 
@@ -109,13 +109,8 @@ export function UserMenu({ user }: { user: MenuUser | null }) {
               </div>
             )}
           </div>
-          <Link
-            role="menuitem"
-            href="/account/saved"
-            className={item}
-            onClick={() => setOpen(false)}
-          >
-            Saved jobs
+          <Link role="menuitem" href="/tracker" className={item} onClick={() => setOpen(false)}>
+            Tracker
           </Link>
           <Link
             role="menuitem"

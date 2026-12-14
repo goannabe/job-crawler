@@ -10,6 +10,7 @@ import {
   getJob,
   getStats,
   listSavedIndex,
+  listBoardSavedJobs,
   listSavedJobs,
   listSourceFilterOptions,
   listSources,
@@ -282,6 +283,8 @@ describe("saved jobs visibility", () => {
     expect(pub.total).toBe(2);
     expect(pub.data.map((j) => j.clusterId).sort()).toEqual([w.visibleOnly.id, w.mixed.id].sort());
     expect((await listSavedJobs(user.id, {}, ADMIN_SCOPE)).total).toBe(3);
+    expect((await listBoardSavedJobs(user.id, PUBLIC_SCOPE)).total).toBe(2);
+    expect((await listBoardSavedJobs(user.id, ADMIN_SCOPE)).total).toBe(3);
     expect(await db().savedJob.count()).toBe(3);
     expect((await listSavedIndex(user.id, PUBLIC_SCOPE)).map((r) => r.clusterId).sort()).toEqual(
       [w.visibleOnly.id, w.mixed.id].sort(),

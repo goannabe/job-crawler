@@ -1,10 +1,12 @@
 import { getAuth } from "@ujc/core/auth";
+import { handleAuthRequest } from "@/lib/api/auth-route";
 
 export const dynamic = "force-dynamic";
 
 function handle(req: Request): Promise<Response> {
   try {
-    return getAuth().handler(req);
+    const auth = getAuth();
+    return handleAuthRequest(req, (r) => auth.handler(r));
   } catch (err) {
     console.error("auth: unavailable:", err instanceof Error ? err.message : "error");
     return Promise.resolve(

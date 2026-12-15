@@ -6,7 +6,7 @@ import "./globals.css";
 export default function GlobalError({ retry }: { error: unknown; retry: () => void }) {
   return (
     <html lang="en-GB" data-theme="system">
-      <title>Something went wrong | UK Job Crawler</title>
+      <title>Something went wrong | Personal Job Tracker</title>
       <body className="min-h-screen font-sans antialiased">
         <main className="mx-auto max-w-5xl px-4 py-8">
           <ErrorPanel

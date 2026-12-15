@@ -55,7 +55,7 @@ export function createAuth() {
   const e = env();
   const adminEmails = parseAdminEmails(e.ADMIN_EMAILS);
   return betterAuth({
-    appName: "UK Job Crawler",
+    appName: "Personal Job Tracker",
     baseURL: e.BETTER_AUTH_URL,
     secret: authSecret(),
     onAPIError: { errorURL: new URL("/sign-in", e.BETTER_AUTH_URL).toString() },

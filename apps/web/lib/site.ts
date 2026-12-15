@@ -1,6 +1,6 @@
-export const SITE_NAME = "UK Job Crawler";
+export const SITE_NAME = "Personal Job Tracker";
 export const SITE_DESCRIPTION =
-  "UK jobs from free, crawl-friendly sources, normalised and de-duplicated.";
+  "Track your UK job applications on one board, with jobs from several job sites in one place.";
 export const CANONICAL_URL = "https://jobs.milesnguyen.dev";
 export const PORTFOLIO_URL = "https://milesnguyen.dev";
 export const BRAND_GREEN = "#0d7b58";

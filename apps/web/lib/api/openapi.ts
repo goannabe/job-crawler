@@ -93,7 +93,7 @@ export function buildOpenApiDocument(): JsonSchema {
   return {
     openapi: "3.0.3",
     info: {
-      title: "UK Job Crawler API",
+      title: "Personal Job Tracker API",
       version: "1.0.0",
       description:
         "Public job search endpoints, signed-in endpoints (/me) and admin endpoints for crawl settings and source visibility. Sign in at /sign-in (email and password, or Google): the session is an HttpOnly cookie, so these endpoints are called from the browser (same origin) and need no token. Admin endpoints also need the admin role (an email in ADMIN_EMAILS). State-changing requests from another origin are refused with 403. Reads are limited to 60 requests per minute per IP, admin writes to 10, signed-in writes (saved jobs, billing) to 60, link imports to 20 per hour per user, the Stripe webhook to 300. Every response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset (epoch seconds).",

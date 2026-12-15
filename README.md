@@ -1,18 +1,18 @@
-# UK Job Crawler
+# Personal Job Tracker
 
-One place to search UK jobs gathered from several job sites, with each job shown once.
+A personal job tracker for UK job hunting: find jobs gathered from several job sites, save the ones you like, and track each application from saved to offer.
 
 **Live demo:** https://jobs.milesnguyen.dev
 
 ## What it does
 
+- A job application tracker: a board with Saved, Applied, Interview, Offer and Rejected columns. Drag cards between columns, keep notes and the date applied, and add jobs from anywhere by pasting a link (Greenhouse, Lever or any page with `JobPosting` data) or typing the details in.
+- Sign in with email and password, or with Google.
 - Crawls job sites twice a week and on demand, keeping UK jobs only.
 - Cleans every posting into the same format: title, company, city, salary (annualised), remote or on-site, contract type.
 - Groups the same job found on different sites into one listing, with a link to each.
 - Search and filter by keyword, location, salary, remote, contract type, date posted and source.
 - A **Software engineering** page that shows only developer roles across all sources.
-- A job application tracker: a board with Saved, Applied, Interview, Offer and Rejected columns. Drag cards between columns, keep notes and the date applied, and add jobs from anywhere by pasting a link (Greenhouse, Lever or any page with `JobPosting` data) or typing the details in.
-- Sign in with email and password, or with Google.
 - Admins choose which sources the public site shows, change crawl settings, start a crawl and watch its progress.
 - A public REST API with OpenAPI docs at `/api/docs`.
 - Stripe test-mode payments (demo only, no real money).
@@ -23,7 +23,7 @@ One place to search UK jobs gathered from several job sites, with each job shown
 - **Greenhouse** company job boards (e.g. Monzo, GoCardless, Deliveroo, Tide)
 - **Lever** company job boards (e.g. Octopus Energy, Spotify, Palantir)
 - **Company career pages** that publish `JobPosting` structured data (supported, none set up by default)
-- **Apify crawler** (optional, paid, admin-only)
+- **Apify crawler** (optional, paid)
 
 ## Tech stack
 
